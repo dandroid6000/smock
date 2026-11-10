@@ -51,7 +51,7 @@ class SmockExampleTests {
 
         // Invoke the closure to verify handling
         when(userServiceMock).subscribeToUpdates(onUpdate: .any()).then { args in
-            let closure: @Sendable ([User]) -> Void = try! args[0]
+            let closure: @Sendable ([User]) -> Void = args[0]
             closure(userList)
         }
         when(userServiceMock).cachedUserCount.then(return: userList.count)

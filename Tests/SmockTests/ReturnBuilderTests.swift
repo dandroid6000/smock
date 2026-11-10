@@ -69,7 +69,7 @@ struct ReturnBuilderTests {
 
         // Act (add 1 to input)
         builder.then { args in
-            let input: Int = try! args[0]
+            let input: Int = args[0]
             return input + 1
         }
 
@@ -206,7 +206,7 @@ struct ReturnBuilderTests {
 
         // Act
         builder.then { args in
-            let input: Int = try! args[0]
+            let input: Int = args[0]
             await tracker.update(to: input)
         }
 
@@ -277,7 +277,7 @@ struct ReturnBuilderTests {
 
         // Act
         builder.then { args in
-            let input: Int = try args[0]
+            let input: Int = args[0]
             await tracker.update(to: input)
             throw TestError.expected
         }
