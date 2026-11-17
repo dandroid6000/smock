@@ -36,7 +36,8 @@ struct StubberGenerator {
             }
         }
 
-        let className = "\(protocolName)StubBuilder"
+        let dropProtocol = protocolName.hasSuffix("Protocol") ? 8 : 0
+        let className = "\(protocolName.dropLast(dropProtocol))StubBuilder"
         let genericClause = genericTypes.clause(withInheritance: true)
         let stubber = """
         #if DEBUG

@@ -1,9 +1,9 @@
 # Smock
 A pure Swift mocking framework.
 
-Smock uses a single macro attached to your protocol to generate a complete, flexible mock that conforms to it. Stubbing 
-and verifying are performed via simple, natural expressions. All generated code is debug-only, using compiler 
-directives, as it is intended solely for testing purposes.
+Smock uses a single macro to generate a complete, flexible mock. Stubbing and verifying are performed via simple, 
+natural expressions. All generated code is debug-only, using compiler directives, as it is intended solely for testing 
+purposes.
 
 ## Contents
 
@@ -42,7 +42,16 @@ Note: Swift 5.9 is supported, but Swift 6+ is recommended.
 
 ## Generating Mocks
 
-To generate a mock for your protocol, simply attach the `@Mockable` macro to it.
+To generate a mock, simply attach the `@Mockable` macro to your protocol or type.
+
+The generated mock will be the protocol/type name with "Mock" appended, and will conform to the protocol.  
+Mocks are:
+* `nonisolated` to simplify testing in **non-async** environments
+* `@unchecked Sendable` to simplify testing in **async** environments
+    * Internal state is managed by `Mutex`, to ensure thread safety
+* `final` to satisfy `Sendable` conformance
+
+### Protocols
 
 ```swift
 @Mockable
@@ -50,21 +59,34 @@ protocol MyService {
     var aValue: String { get }
     func makeACall()
 }
-```
-
-The generated mock will be the protocol name with "Mock" appended, and will conform to the protocol.  
-Mocks are:
-* `nonisolated` to simplify testing in **non-async** environments
-* `@unchecked Sendable` to simplify testing in **async** environments
-    * Internal state is managed by `Mutex`, to ensure thread safety
-* `final` to satisfy `Sendable` conformance
-
-```swift
 // Generated code
 final nonisolated class MyServiceMock: Smock<any MyService>, MyService, @unchecked Sendable {
     // Matching member declarations invoking mock functionality
 }
-```
+``` 
+
+### Types
+
+If attached to a non-protocol type, a protocol will be generated as well.
+
+**Note: Macros cannot alter existing code, so protocol conformance in this scenario must be manually applied. However, 
+the macro will generate a Fix-It for your convenience.**
+
+```swift
+@Mockable
+class MyType: MyTypeProtocol {
+    let aValue: String
+    func makeACall() { ... }
+}
+// Generated code
+protocol MyTypeProtocol {
+    var aValue: String { get }
+    func makeACall()
+}
+final nonisolated class MyTypeMock: Smock<any MyTypeProtocol>, MyTypeProtocol, @unchecked Sendable {
+    // Matching member declarations invoking mock functionality
+}
+``` 
 
 ## Stubbing
 

@@ -36,11 +36,13 @@ struct MockGenerator {
                 if let associatedType = member.decl.as(AssociatedTypeDeclSyntax.self) {
                     genericTypes.append(GenericType(associatedType: associatedType))
                 }
+                // No implementation
                 return nil
             }
         }
 
-        let className = "\(protocolName)Mock"
+        let dropProtocol = protocolName.hasSuffix("Protocol") ? 8 : 0
+        let className = "\(protocolName.dropLast(dropProtocol))Mock"
         let genericClause = genericTypes.clause(withInheritance: true)
         let mock = """
         #if DEBUG

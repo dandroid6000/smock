@@ -1,4 +1,5 @@
 import SwiftCompilerPlugin
+import SwiftDiagnostics
 import SwiftSyntax
 import SwiftSyntaxBuilder
 import SwiftSyntaxMacros
@@ -10,31 +11,37 @@ struct SmockPlugin: CompilerPlugin {
     ]
 }
 
-enum MockableError: Swift.Error, CustomStringConvertible {
-    case notAProtocol
-
-    var description: String {
-        switch self {
-        case .notAProtocol: "This macro can only be applied to protocol declarations"
-        }
-    }
-}
-
 public struct MockableMacro: PeerMacro {
     public static func expansion(
         of node: AttributeSyntax,
         providingPeersOf declaration: some DeclSyntaxProtocol,
         in context: some MacroExpansionContext
     ) throws -> [DeclSyntax] {
-        // If attached to a protocol, generate the mock, etc.
         if let protocolDecl = declaration.as(ProtocolDeclSyntax.self) {
-            return generate(for: protocolDecl)
-        }
+            // If attached to a protocol, generate the mock, etc.
+            return generateMock(for: protocolDecl)
+        } else {
+            // Otherwise generate a protocol for the type
+            let prot = try ProtocolGenerator.generate(from: declaration)
 
-        throw MockableError.notAProtocol
+            // Then generate the mock
+            let mocks: [DeclSyntax] = generateMock(for: prot.implementation)
+
+            // Ensure the protocol is applied or generate a diagnostic
+            if let applyProtocolDiagnostic = ApplyProtocolDiagnostic.diagnostic(for: declaration, protocolName: prot.name) {
+                context.diagnose(applyProtocolDiagnostic)
+            }
+
+            // Surface any other diagnostics
+            prot.diagnostics.forEach {
+                context.diagnose($0)
+            }
+
+            return [DeclSyntax(prot.implementation)] + mocks
+        }
     }
 
-    private static func generate(for protocolDecl: ProtocolDeclSyntax) -> [DeclSyntax] {
+    private static func generateMock(for protocolDecl: ProtocolDeclSyntax) -> [DeclSyntax] {
 
         let mock = MockGenerator.generate(from: protocolDecl)
         let stubber = StubberGenerator.generate(from: protocolDecl)

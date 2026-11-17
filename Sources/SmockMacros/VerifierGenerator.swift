@@ -36,7 +36,8 @@ struct VerifierGenerator {
             }
         }
 
-        let className = "\(protocolName)Verifier"
+        let dropProtocol = protocolName.hasSuffix("Protocol") ? 8 : 0
+        let className = "\(protocolName.dropLast(dropProtocol))Verifier"
         let genericClause = genericTypes.clause(withInheritance: true)
         let verifier = """
         #if DEBUG
