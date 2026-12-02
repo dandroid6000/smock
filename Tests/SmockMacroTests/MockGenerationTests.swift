@@ -1,3 +1,10 @@
+//
+//  MockGenerationTests.swift
+//  Smock
+//
+//  Created by Dan Kane on 11/17/26.
+//
+
 import SwiftSyntax
 import SwiftSyntaxBuilder
 import SwiftSyntaxMacros
@@ -6,13 +13,12 @@ import Testing
 
 import SmockMacros
 
-let testMacros: [String: Macro.Type] = [
+private let testMacros: [String: Macro.Type] = [
     "Mockable": MockableMacro.self,
 ]
 
-struct SmockTests {
-    @Test
-    func `test macro expansion for properties`() async throws {
+struct MockGenerationTests {
+    @Test func `test macro expansion for properties`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -133,8 +139,7 @@ struct SmockTests {
         )
     }
 
-    @Test
-    func `test macro expansion for methods`() async throws {
+    @Test func `test macro expansion for methods`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -142,8 +147,6 @@ struct SmockTests {
                 func voidMethod() // This comment should get stripped
                 func returningMethod() -> Int
                 func optionalMethod() -> Int?
-                func throwingMethod() throws
-                func asyncThrowingMethod() async throws
 
                 func twoArgMethod( // Multi-line declarations are supported, even with comments
                     _ arg1: String,
@@ -158,8 +161,6 @@ struct SmockTests {
                 func voidMethod() // This comment should get stripped
                 func returningMethod() -> Int
                 func optionalMethod() -> Int?
-                func throwingMethod() throws
-                func asyncThrowingMethod() async throws
 
                 func twoArgMethod( // Multi-line declarations are supported, even with comments
                     _ arg1: String,
@@ -192,18 +193,6 @@ struct SmockTests {
                 nonisolated func optionalMethod() -> Int? {
                     trackCall("optionalMethod() -> Int?")
                     return try! getValue(for: "optionalMethod() -> Int?")
-                }
-
-                /// A mocked protocol implementation which tracks calls and retrieves stubs.
-                nonisolated func throwingMethod() throws {
-                    trackCall("throwingMethod() throws")
-                    return try getValue(for: "throwingMethod() throws")
-                }
-
-                /// A mocked protocol implementation which tracks calls and retrieves stubs.
-                nonisolated func asyncThrowingMethod() async throws {
-                    trackCall("asyncThrowingMethod() async throws")
-                    return try await getValue(for: "asyncThrowingMethod() async throws")
                 }
 
                 /// A mocked protocol implementation which tracks calls and retrieves stubs.
@@ -248,16 +237,6 @@ struct SmockTests {
                     ReturnBuilder<any Service, Int?>(mock: mock, signature: "optionalMethod() -> Int?")
                 }
 
-                /// A duplicate protocol implementation which returns a stub builder.
-                func throwingMethod() -> ThrowingReturnBuilder<any Service, Void> {
-                    ThrowingReturnBuilder<any Service, Void>(mock: mock, signature: "throwingMethod() throws")
-                }
-
-                /// A duplicate protocol implementation which returns a stub builder.
-                func asyncThrowingMethod() -> AsyncThrowingReturnBuilder<any Service, Void> {
-                    AsyncThrowingReturnBuilder<any Service, Void>(mock: mock, signature: "asyncThrowingMethod() async throws")
-                }
-
                 /// A duplicate protocol implementation which accepts argument matchers for each parameter and returns a stub builder.
                 func twoArgMethod(_ arg1: ArgumentMatcher<String>, _ arg2: ArgumentMatcher<Int>) -> ReturnBuilder<any Service, Void> {
                     ReturnBuilder<any Service, Void>(mock: mock, signature: "twoArgMethod( _ arg1: String, _ arg2: Int)", params: arg1, arg2)
@@ -296,16 +275,6 @@ struct SmockTests {
                 /// A duplicate protocol implementation which returns a verifier.
                 func optionalMethod() -> MethodVerifier<any Service, Int?> {
                     MethodVerifier<any Service, Int?>(mock: mock, signature: "optionalMethod() -> Int?")
-                }
-
-                /// A duplicate protocol implementation which returns a verifier.
-                func throwingMethod() -> MethodVerifier<any Service, Void> {
-                    MethodVerifier<any Service, Void>(mock: mock, signature: "throwingMethod() throws")
-                }
-
-                /// A duplicate protocol implementation which returns a verifier.
-                func asyncThrowingMethod() -> MethodVerifier<any Service, Void> {
-                    MethodVerifier<any Service, Void>(mock: mock, signature: "asyncThrowingMethod() async throws")
                 }
 
                 /// A duplicate protocol implementation which accepts argument matchers for each parameter and returns a verifier.
@@ -348,8 +317,7 @@ struct SmockTests {
         )
     }
 
-    @Test
-    func `test macro expansion for initializers`() async throws {
+    @Test func `test macro expansion for initializers`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -448,8 +416,7 @@ struct SmockTests {
         )
     }
 
-    @Test
-    func `test macro expansion for subscripts`() async throws {
+    @Test func `test macro expansion for subscripts`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -570,8 +537,7 @@ struct SmockTests {
         )
     }
 
-    @Test
-    func `test macro expansion for async/throws`() async throws {
+    @Test func `test macro expansion for async/throws`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -823,8 +789,7 @@ struct SmockTests {
         )
     }
 
-    @Test
-    func `test macro expansion for statics`() async throws {
+    @Test func `test macro expansion for statics`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -960,8 +925,7 @@ struct SmockTests {
         )
     }
 
-    @Test
-    func `test macro expansion for associated types`() async throws {
+    @Test func `test macro expansion for associated types`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -1083,8 +1047,7 @@ struct SmockTests {
         )
     }
 
-    @Test
-    func `test macro expansion for generics and where clauses`() async throws {
+    @Test func `test macro expansion for generics and where clauses`() async throws {
         assertMacroExpansion(
             """
             @Mockable
@@ -1216,8 +1179,8 @@ struct SmockTests {
         )
     }
 
-    @Test // Note: Rethrowing isn't really supported since the throwing closure parameter can't be tracked through the mock
-    func `test macro expansion for inout and closure parameters`() async throws {
+    // Note: Rethrowing isn't really supported since the throwing closure parameter can't be tracked through the mock
+    @Test func `test macro expansion for inout and closure parameters`() async throws {
         assertMacroExpansion(
             """
             @Mockable

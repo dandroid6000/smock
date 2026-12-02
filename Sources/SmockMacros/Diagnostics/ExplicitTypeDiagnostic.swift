@@ -15,7 +15,7 @@ struct ExplicitTypeDiagnostic: MockableDiagnostic {
 
     /// Produces a Diagnostic with a FixIt to add a missing type annotation to a variable binding.
     static func diagnostic(for binding: PatternBindingSyntax) -> Diagnostic {
-        // Infer a basic literal type if possible, or fall back to an Xcode placeholder
+        // Infer a type if possible, or fall back to an Xcode placeholder
         let inferredTypeName = inferType(from: binding.initializer) ?? "<#Type#>"
 
         // Construct the TypeAnnotationSyntax (e.g., ": String ") <-- includes original trailing trivia

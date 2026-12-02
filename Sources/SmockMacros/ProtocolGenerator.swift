@@ -27,15 +27,6 @@ struct ProtocolGenerator {
         }
     }
 
-    /// Modifiers used by protocols (others will be removed)
-    private static let allowedModifiers: Set<TokenKind> = [
-        .keyword(.static),
-        .keyword(.mutating),
-        .keyword(.nonmutating),
-        .keyword(.public), // 'open' will map to this
-        .keyword(.package)
-    ]
-
     static func generate(from declaration: DeclSyntaxProtocol) throws -> ProtocolGenerator {
 
         let (typeName, typeMembers) = if let structDecl = declaration.as(StructDeclSyntax.self) {
@@ -54,23 +45,29 @@ struct ProtocolGenerator {
         let protocolName = "\(typeName)Protocol"
         var diagnostics: [Diagnostic] = []
 
-        let protocolMembers = typeMembers.compactMap { member -> MemberBlockItemSyntax? in
-            guard let requirement = makeProtocolRequirement(from: member.decl, diagnostics: &diagnostics) else {
-                return nil
-            }
-            return MemberBlockItemSyntax(decl: requirement)
+        let protocolMembers = typeMembers.flatMap { member -> [MemberBlockItemSyntax] in
+            makeProtocolRequirements(from: member.decl, diagnostics: &diagnostics)
+                .map { MemberBlockItemSyntax(decl: $0) }
         }
 
-        // Determine protocol access level matching the type (e.g. public protocol)
+        let attributes = extractAttributes(from: declaration)
         let accessModifiers = extractAccessModifiers(from: declaration)
         let associatedTypes = synthesizeAssociatedTypes(from: declaration, diagnostics: &diagnostics)
+        let inheritanceClause = synthesizeInheritanceClause(from: declaration)
 
         return .init(
             name: protocolName,
             implementation: ProtocolDeclSyntax(
+                attributes: attributes,
                 modifiers: accessModifiers,
                 protocolKeyword: .keyword(.protocol),
                 name: .identifier(protocolName),
+                inheritanceClause: inheritanceClause,
+                // Copy the where clause
+                genericWhereClause: declaration
+                    .asProtocol(WithGenericParametersSyntax.self)?
+                    .genericWhereClause?
+                    .with(\.leadingTrivia, .space),
                 memberBlock: MemberBlockSyntax(
                     members: MemberBlockItemListSyntax(associatedTypes + protocolMembers)
                 )
@@ -79,33 +76,33 @@ struct ProtocolGenerator {
         )
     }
 
-    private static func makeProtocolRequirement(
+    private static func makeProtocolRequirements(
         from decl: DeclSyntax,
         diagnostics: inout [Diagnostic]
-    ) -> DeclSyntax? {
+    ) -> [DeclSyntax] {
         // Skip private / fileprivate declarations
         if isPrivateOrFileprivate(decl) {
-            return nil
+            return []
         }
 
         if let funcDecl = decl.as(FunctionDeclSyntax.self) {
-            return DeclSyntax(transform(funcDecl))
+            return [DeclSyntax(transform(funcDecl))]
         }
 
-        if let varDecl = decl.as(VariableDeclSyntax.self),
-            let transformed = transform(varDecl, diagnostics: &diagnostics) {
-            return DeclSyntax(transformed)
+        if let varDecl = decl.as(VariableDeclSyntax.self) {
+            // Multi-binding declarations will produce multiple requirements
+            return transform(varDecl, diagnostics: &diagnostics).map { DeclSyntax($0) }
         }
 
         if let initDecl = decl.as(InitializerDeclSyntax.self) {
-            return DeclSyntax(transform(initDecl))
+            return [DeclSyntax(transform(initDecl))]
         }
 
         if let subscriptDecl = decl.as(SubscriptDeclSyntax.self) {
-            return DeclSyntax(transform(subscriptDecl, diagnostics: &diagnostics))
+            return [DeclSyntax(transform(subscriptDecl, diagnostics: &diagnostics))]
         }
 
-        return nil
+        return []
     }
 }
 
@@ -113,94 +110,112 @@ struct ProtocolGenerator {
 
 private extension ProtocolGenerator {
     static func transform(_ funcDecl: FunctionDeclSyntax) -> FunctionDeclSyntax {
-        let cleanedModifiers = cleanModifiers(funcDecl.modifiers)
+        // Stript comments from the declaration
+        let funcDecl = SignatureCleaner(removeComments: true)
+            .rewrite(funcDecl)
+            .as(FunctionDeclSyntax.self)!
 
-        // Strip default argument expressions (not allowed in protocol requirements)
-        let cleanedParams = funcDecl.signature.parameterClause.parameters.map { param in
-            param.with(\.defaultValue, nil)
-        }
-        // Rebuild the signature
-        let cleanedClause = funcDecl.signature.parameterClause
-            .with(\.parameters, FunctionParameterListSyntax(cleanedParams))
-        let cleanedSignature = funcDecl.signature.with(\.parameterClause, cleanedClause)
+        let cleanedModifiers = cleanModifiers(funcDecl.modifiers)
+        let cleanedParameters = cleanParameters(funcDecl.signature.parameterClause)
+        let cleanedSignature = funcDecl.signature.with(\.parameterClause, cleanedParameters)
 
         return funcDecl
             .with(\.modifiers, cleanedModifiers)
             .with(\.signature, cleanedSignature)
             .with(\.body, nil) // Strip implementation body
+            .with(\.leadingTrivia, [])
+            .with(\.trailingTrivia, [])
     }
 
     static func transform(
-        _ varDecl: VariableDeclSyntax,
+        _ origDecl: VariableDeclSyntax,
         diagnostics: inout [Diagnostic]
-    ) -> VariableDeclSyntax? {
+    ) -> [VariableDeclSyntax] {
+        // Stript comments from the declaration
+        let varDecl = SignatureCleaner(removeComments: true)
+            .rewrite(origDecl)
+            .as(VariableDeclSyntax.self)!
+
         let cleanedModifiers = cleanModifiers(varDecl.modifiers)
 
-        let transformedBindings = varDecl.bindings.compactMap { binding -> PatternBindingSyntax? in
+        // For multi-binding declarations, check later bindings if the type annotation is missing
+        func getSubsequentTypeAnnotation(for index: Int) -> TypeAnnotationSyntax? {
+            let childIndex = varDecl.bindings.index(at: index)
+            var next = varDecl.bindings.index(after: childIndex)
+            while next < varDecl.bindings.endIndex {
+                if let typeAnnotation = varDecl.bindings[next].typeAnnotation {
+                    return typeAnnotation
+                }
+                next = varDecl.bindings.index(after: next)
+            }
+            return nil
+        }
+
+        // Map each binding to its own declaration in the protocol
+        // Note: Must iterate ORIGINAL decl here so that the binding matches for the diagnostic
+        return varDecl.bindings.enumerated().compactMap { index, binding -> VariableDeclSyntax? in
             // Protocol requirements MUST have an explicit type annotation (e.g., var x: Int { get })
-            guard let typeAnnotation = binding.typeAnnotation else {
+            guard let typeAnnotation = binding.typeAnnotation ?? getSubsequentTypeAnnotation(for: index) else {
+                // Must pass the original binding to the diagnostic so it shows up inline
+                let bindingIndex = origDecl.bindings.index(at: index)
                 diagnostics.append(
-                    ExplicitTypeDiagnostic.diagnostic(for: binding)
+                    ExplicitTypeDiagnostic.diagnostic(for: origDecl.bindings[bindingIndex])
                 )
                 return nil
             }
 
             let accessorBlock = buildAccessorBlock(for: varDecl, diagnostics: &diagnostics)
 
-            return binding
+            let updatedBinding = binding
                 .with(\.typeAnnotation, typeAnnotation)
                 .with(\.initializer, nil) // Strip initial values
                 .with(\.accessorBlock, accessorBlock)
+                .with(\.trailingComma, nil)
+
+            return varDecl
+                .with(\.bindingSpecifier, .keyword(.var)) // always use `var`
+                .with(\.modifiers, cleanedModifiers)
+                .with(\.bindings, PatternBindingListSyntax([updatedBinding]))
         }
-
-        if transformedBindings.isEmpty { return nil }
-
-        return varDecl
-            .with(\.bindingSpecifier, .keyword(.var)) // always use `var`
-            .with(\.modifiers, cleanedModifiers)
-            .with(\.bindings, PatternBindingListSyntax(transformedBindings))
     }
 
     static func transform(_ initDecl: InitializerDeclSyntax) -> InitializerDeclSyntax {
-        let cleanedModifiers = cleanModifiers(initDecl.modifiers)
+        // Stript comments from the declaration
+        let initDecl = SignatureCleaner(removeComments: true)
+            .rewrite(initDecl)
+            .as(InitializerDeclSyntax.self)!
 
-        // Strip default argument expressions (not allowed in protocol requirements)
-        let cleanedParams = initDecl.signature.parameterClause.parameters.map { param in
-            param.with(\.defaultValue, nil)
-        }
-        // Rebuild the signature
-        let cleanedClause = initDecl.signature.parameterClause.with(
-            \.parameters,
-             FunctionParameterListSyntax(cleanedParams)
-        )
-        let cleanedSignature = initDecl.signature.with(\.parameterClause, cleanedClause)
+        let cleanedModifiers = cleanModifiers(initDecl.modifiers)
+        let cleanedParameters = cleanParameters(initDecl.signature.parameterClause)
+        let cleanedSignature = initDecl.signature.with(\.parameterClause, cleanedParameters)
 
         return initDecl
             .with(\.modifiers, cleanedModifiers)
             .with(\.signature, cleanedSignature)
             .with(\.body, nil) // Strip implementation body
+            .with(\.leadingTrivia, [])
+            .with(\.trailingTrivia, [])
     }
 
     static func transform(
         _ subscriptDecl: SubscriptDeclSyntax,
         diagnostics: inout [Diagnostic]
     ) -> SubscriptDeclSyntax {
+        // Stript comments from the declaration
+        let subscriptDecl = SignatureCleaner(removeComments: true)
+            .rewrite(subscriptDecl)
+            .as(SubscriptDeclSyntax.self)!
+
         let cleanedModifiers = cleanModifiers(subscriptDecl.modifiers)
-
-        // Strip default argument expressions (not allowed in protocol requirements)
-        let cleanedParams = subscriptDecl.parameterClause.parameters.map { param in
-            param.with(\.defaultValue, nil)
-        }
-        // Rebuild the clause
-        let cleanedClause = subscriptDecl.parameterClause
-            .with(\.parameters, FunctionParameterListSyntax(cleanedParams))
-
+        let cleanedParameters = cleanParameters(subscriptDecl.parameterClause)
         let accessorBlock = buildAccessorBlock(for: subscriptDecl, diagnostics: &diagnostics)
 
         return subscriptDecl
             .with(\.modifiers, cleanedModifiers)
-            .with(\.parameterClause, cleanedClause)
+            .with(\.parameterClause, cleanedParameters)
             .with(\.accessorBlock, accessorBlock)
+            .with(\.leadingTrivia, [])
+            .with(\.trailingTrivia, [])
     }
 }
 
@@ -222,13 +237,23 @@ private extension ProtocolGenerator {
     /// Strips modifiers that are not supported in protocols.
     ///
     /// Special cases:
-    ///  - `open` -> `public`
+    ///  - `class` -> `static`
     static func cleanModifiers(_ modifiers: DeclModifierListSyntax) -> DeclModifierListSyntax {
+        let allowedModifiers: Set<TokenKind> = [
+            .keyword(.static), // 'class' will map to this
+            .keyword(.mutating),
+            .keyword(.nonmutating),
+            .keyword(.package),
+            .keyword(.borrowing),
+            .keyword(.consuming)
+        ]
+
         let filtered = modifiers.compactMap { modifier -> DeclModifierSyntax? in
             var kind = modifier.name.tokenKind
 
-            // Protocols use public, not open
+            // Map to protocol modifiers if necessary
             if kind == .keyword(.open) { kind = .keyword(.public) }
+            if kind == .keyword(.class) { kind = .keyword(.static) }
 
             guard allowedModifiers.contains(kind) else { return nil }
             return modifier.with(\.name, TokenSyntax(kind, presence: .present))
@@ -237,31 +262,54 @@ private extension ProtocolGenerator {
         return DeclModifierListSyntax(filtered)
     }
 
+    // Strips default argument expressions (not allowed in protocol requirements)
+    static func cleanParameters(_ parameterClause: FunctionParameterClauseSyntax) -> FunctionParameterClauseSyntax {
+        let cleanedParams = parameterClause.parameters.map { param in
+            var updated = param.with(\.defaultValue, nil)
+
+            // Remove leading spaces to prevent over-indenting (formatter will fix it)
+            let leadingTrivia = updated.leadingTrivia.filter { !$0.isSpaceOrTab }
+            updated.leadingTrivia = Trivia(pieces: leadingTrivia)
+
+            // Ensure no trailing space after the type if a default value existed
+            updated.type.trailingTrivia = []
+
+            // Ensure no trailing space after the comma (formatter will fix it)
+            updated.trailingComma?.trailingTrivia = []
+
+            return updated
+        }
+
+        // Remove leading spaces from right parent to prevent over-indenting (formatter will fix it)
+        let rightParenTrivia = parameterClause.rightParen.leadingTrivia.filter { !$0.isSpaceOrTab }
+        let rightParen = parameterClause.rightParen
+            .with(\.leadingTrivia, Trivia(pieces: rightParenTrivia))
+
+        // Rebuild the clause
+        return parameterClause
+            .with(\.parameters, FunctionParameterListSyntax(cleanedParams))
+            .with(\.rightParen, rightParen)
+    }
+
     static func buildAccessorBlock(
         for decl: DeclSyntaxProtocol,
         diagnostics: inout [Diagnostic]
     ) -> AccessorBlockSyntax {
         // Extract info by type
-        let existingBlock: AccessorBlockSyntax?
-        let isVar: Bool
+        var existingBlock: AccessorBlockSyntax?
+        var declModifiers: DeclModifierListSyntax?
+        var isVar = false
         if let varDecl = decl.as(VariableDeclSyntax.self) {
             existingBlock = varDecl.bindings.last?.accessorBlock
+            declModifiers = varDecl.modifiers
             isVar = varDecl.bindingSpecifier.tokenKind == .keyword(.var)
         } else if let subscriptDecl = decl.as(SubscriptDeclSyntax.self) {
             existingBlock = subscriptDecl.accessorBlock
-            isVar = false
-        } else {
-            existingBlock = nil
-            isVar = false
+            declModifiers = subscriptDecl.modifiers
         }
 
-        var getModifier: DeclModifierSyntax?
-        var getEffects: AccessorEffectSpecifiersSyntax?
-        var setModifier: DeclModifierSyntax?
-        var hasSetter: Bool
-
         /// Indicates whether the declaration is private(set) or fileprivate(set)
-        lazy var isPrivateSet = decl.asProtocol(WithModifiersSyntax.self)?.modifiers.contains { mod in
+        lazy var isPrivateSet = declModifiers?.contains { mod in
             switch (mod.name.tokenKind, mod.detail?.detail.tokenKind) {
             case (.keyword(.private), .identifier("set")), // seen experimentally
                  (.keyword(.private), .keyword(.set)), // kept for safety
@@ -271,42 +319,38 @@ private extension ProtocolGenerator {
             }
         } ?? false
 
-        // Process accessor block to override
+        var getModifier: DeclModifierSyntax?
+        var getEffects: AccessorEffectSpecifiersSyntax?
+        var setModifier: DeclModifierSyntax?
+        var hasSetter: Bool
+
+        // Process accessor block
         switch existingBlock?.accessors {
         case nil:
-            // No accessors, base on whether it's writable and not restricted
+            // Stored property, base on whether it's writable and not restricted
             hasSetter = isVar && !isPrivateSet
 
         case .getter:
+            // Computed property, no setter
             hasSetter = false
 
         case .accessors(let list):
-            let isObserverOnly = list.allSatisfy {
-                // No getter or setter
-                switch $0.accessorSpecifier.tokenKind {
-                case .keyword(.get), .keyword(.set): false
-                default: true
-                }
-            }
+            // Check for getter/setter
+            if let getter = list.first(where: { $0.accessorSpecifier.tokenKind == .keyword(.get) }) {
+                // Clean trivia from the modifier so it auto-indents properly
+                getModifier = getter.modifier?.with(\.leadingTrivia, [])
+                getEffects = getter.effectSpecifiers
 
-            if isObserverOnly {
-                // No get/set, base on whether it's writable and not restricted
-                hasSetter = isVar && !isPrivateSet
-            } else {
-                // Assume false unless a setter exists
-                hasSetter = false
-                for accessor in list {
-                    switch accessor.accessorSpecifier.tokenKind {
-                    case .keyword(.get):
-                        getModifier = accessor.modifier
-                        getEffects = accessor.effectSpecifiers
-                    case .keyword(.set) where !isPrivateSet: // Skip if private(set) or fileprivate(set)
-                        hasSetter = true
-                        setModifier = accessor.modifier
-                    default:
-                        break
-                    }
+                // Include setter only if not restricted
+                if let setter = list.first(where: { $0.accessorSpecifier.tokenKind == .keyword(.set) }), !isPrivateSet {
+                    hasSetter = true
+                    setModifier = setter.modifier?.with(\.leadingTrivia, [])
+                } else {
+                    hasSetter = false
                 }
+            } else {
+                // Observer only (e.g. didSet), same as stored property
+                hasSetter = isVar && !isPrivateSet
             }
         }
 
@@ -315,7 +359,7 @@ private extension ProtocolGenerator {
                 AccessorDeclListSyntax {
                     AccessorDeclSyntax(
                         modifier: getModifier,
-                        accessorSpecifier: .keyword(.get),
+                        accessorSpecifier: .keyword(.get, trailingTrivia: .space),
                         effectSpecifiers: getEffects
                     )
                     if hasSetter {
@@ -327,6 +371,20 @@ private extension ProtocolGenerator {
                 }
             )
         )
+    }
+
+    /// Copies @MainActor, but no other attributes
+    static func extractAttributes(from decl: DeclSyntaxProtocol) -> AttributeListSyntax {
+        guard let attributes = decl.asProtocol(DeclGroupSyntax.self)?.attributes else {
+            return AttributeListSyntax([])
+        }
+
+        return attributes.filter { element in
+            switch element {
+            case let .attribute(attr): attr.attributeName.trimmedDescription == "MainActor"
+            default: false
+            }
+        }
     }
 
     static func extractAccessModifiers(from decl: DeclSyntaxProtocol) -> DeclModifierListSyntax {
@@ -353,8 +411,9 @@ private extension ProtocolGenerator {
         from decl: some DeclSyntaxProtocol,
         diagnostics: inout [Diagnostic]
     ) -> [MemberBlockItemSyntax] {
-        guard let genericDecl = decl.asProtocol(WithGenericParametersSyntax.self),
-              let parameterClause = genericDecl.genericParameterClause
+        guard
+            let genericDecl = decl.asProtocol(WithGenericParametersSyntax.self),
+            let parameterClause = genericDecl.genericParameterClause
         else {
             return []
         }
@@ -383,5 +442,27 @@ private extension ProtocolGenerator {
 
             return MemberBlockItemSyntax(decl: assocDecl)
         }
+    }
+
+    /// Keeps ~Copyable, but no other inheritance
+    static func synthesizeInheritanceClause(from decl: some DeclSyntaxProtocol) -> InheritanceClauseSyntax? {
+        guard let inheritanceClause = decl.asProtocol(DeclGroupSyntax.self)?.inheritanceClause else {
+            return nil
+        }
+
+        guard let nonCopyable = inheritanceClause.inheritedTypes.first(where: {
+            guard let suppressed = $0.type.as(SuppressedTypeSyntax.self) else { return false }
+            // Handles both `~Copyable` and `~Swift.Copyable`
+            let name = suppressed.type.trimmedDescription
+            return name == "Copyable" || name == "Swift.Copyable"
+        }) else {
+            return nil
+        }
+
+        return InheritanceClauseSyntax(
+            inheritedTypes: [
+                nonCopyable.with(\.trailingComma, nil)
+            ]
+        )
     }
 }

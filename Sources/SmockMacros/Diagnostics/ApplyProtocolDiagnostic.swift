@@ -66,8 +66,10 @@ struct ApplyProtocolDiagnostic: MockableDiagnostic {
             ]
         )
 
+        // Target the type name, falling back to the introducer (e.g. 'struct')
+        let target = declaration.asProtocol(NamedDeclSyntax.self)?.name ?? declaration.introducer
         return Diagnostic(
-            node: declaration.introducer,
+            node: target,
             message: diagnosticMessage,
             fixIt: fixIt
         )

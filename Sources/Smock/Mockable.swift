@@ -21,3 +21,18 @@
         named(verify)
 )
 public macro Mockable() = #externalMacro(module: "SmockMacros", type: "MockableMacro")
+
+/// An internal variant which passes values used for testing.
+@attached(
+    peer,
+    names:
+        suffixed(Protocol),
+        suffixed(Mock),
+        suffixed(StubBuilder),
+        suffixed(Verifier),
+        named(when),
+        named(verify)
+)
+internal macro Mockable(
+    generateProtocolOnly: Bool // skips generating the mock and associated classes to simplify testing
+) = #externalMacro(module: "SmockMacros", type: "MockableMacro")

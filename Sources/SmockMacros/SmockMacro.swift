@@ -24,17 +24,24 @@ public struct MockableMacro: PeerMacro {
             // Otherwise generate a protocol for the type
             let prot = try ProtocolGenerator.generate(from: declaration)
 
+            // Surface any other diagnostics
+            prot.diagnostics.forEach {
+                context.diagnose($0)
+            }
+
+            // Early exit for testing w/o generating the full mock set (tested separately)
+            if case .argumentList(let arguments) = node.arguments,
+               let skipMocks = arguments.first?.expression.as(BooleanLiteralExprSyntax.self),
+               skipMocks.literal.tokenKind == .keyword(.true) {
+                return [DeclSyntax(prot.implementation)]
+            }
+
             // Then generate the mock
             let mocks: [DeclSyntax] = generateMock(for: prot.implementation)
 
             // Ensure the protocol is applied or generate a diagnostic
             if let applyProtocolDiagnostic = ApplyProtocolDiagnostic.diagnostic(for: declaration, protocolName: prot.name) {
                 context.diagnose(applyProtocolDiagnostic)
-            }
-
-            // Surface any other diagnostics
-            prot.diagnostics.forEach {
-                context.diagnose($0)
             }
 
             return [DeclSyntax(prot.implementation)] + mocks
