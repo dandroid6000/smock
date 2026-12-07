@@ -8,10 +8,10 @@
 import SwiftSyntax
 
 class SignatureCleaner: SyntaxRewriter {
-    var removeComments: Bool = true
-    var removeLineBreaks: Bool = false
+    var removeComments: Bool
+    var removeLineBreaks: Bool
 
-    init(removeComments: Bool, removeLineBreaks: Bool) {
+    init(removeComments: Bool = false, removeLineBreaks: Bool = false) {
         self.removeComments = removeComments
         self.removeLineBreaks = removeLineBreaks
     }

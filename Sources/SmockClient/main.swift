@@ -81,3 +81,12 @@ mock.rethrowingMethod {
 
 verify(mock).rethrowingMethod(task: .any()).wasCalled()
 
+@Mockable
+struct MyType: MyTypeProtocol {
+    let id: Int = 0
+}
+
+let mockType = MyTypeMock()
+when(mockType).id.then(return: 5)
+
+print("mockType.id: \(mockType.id)")
