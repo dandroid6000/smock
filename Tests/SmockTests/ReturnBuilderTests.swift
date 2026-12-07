@@ -47,8 +47,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -81,8 +81,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .equalTo(4) = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .equalTo(4) = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -112,8 +112,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -143,8 +143,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -180,15 +180,15 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroups[0].matchers.count == 1)
         let matcher1 = stubGroups[0].matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher1 else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher1.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
         #expect(stubGroups[1].matchers.count == 1)
         let matcher2 = stubGroups[1].matchers.first as! ArgumentMatcher<Int>
-        guard case .equalTo(4) = matcher2 else {
-            Issue.record("Incorrect matcher")
+        guard case .equalTo(4) = matcher2.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
     }

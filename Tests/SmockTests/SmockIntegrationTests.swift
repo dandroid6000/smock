@@ -15,8 +15,7 @@ struct SmockIntegrationTests {
 
     // MARK: - Strict/Relaxed
 
-    @Test
-    func `strict mock should crash for Void calls with no stub`() async throws {
+    @Test func `strict mock should crash for Void calls with no stub`() async throws {
         await #expect(processExitsWith: .failure) {
             // Arrange
             let mock = ExampleServiceMock() // Cannot capture external object
@@ -25,8 +24,7 @@ struct SmockIntegrationTests {
         }
     }
 
-    @Test
-    func `strict mock should crash for Optional calls with no stub`() async throws {
+    @Test func `strict mock should crash for Optional calls with no stub`() async throws {
         await #expect(processExitsWith: .failure) {
             // Arrange
             let mock = ExampleServiceMock() // Cannot capture external object
@@ -35,8 +33,7 @@ struct SmockIntegrationTests {
         }
     }
 
-    @Test
-    func `strict mock should crash for non-Optional calls with no stub`() async throws {
+    @Test func `strict mock should crash for non-Optional calls with no stub`() async throws {
         await #expect(processExitsWith: .failure) {
             // Arrange
             let mock = ExampleServiceMock() // Cannot capture external object
@@ -45,16 +42,14 @@ struct SmockIntegrationTests {
         }
     }
 
-    @Test
-    func `relaxed mock should run Void calls with no stub`() async throws {
+    @Test func `relaxed mock should run Void calls with no stub`() async throws {
         // Arrange - no stubs
         let relaxedMock = ExampleServiceMock(relaxed: true)
         // Act - method does not fail
         relaxedMock.voidMethod()
     }
 
-    @Test
-    func `relaxed mock should return nil for Optional calls with no stub`() async throws {
+    @Test func `relaxed mock should return nil for Optional calls with no stub`() async throws {
         // Arrange - no stubs
         let relaxedMock = ExampleServiceMock(relaxed: true)
         // Act
@@ -63,8 +58,7 @@ struct SmockIntegrationTests {
         #expect(result == nil)
     }
 
-    @Test
-    func `relaxed mock should crash for non-Optional calls with no stub`() async throws {
+    @Test func `relaxed mock should crash for non-Optional calls with no stub`() async throws {
         await #expect(processExitsWith: .failure) {
             // Arrange
             let relaxedMock = ExampleServiceMock(relaxed: true) // Cannot capture external object
@@ -75,8 +69,7 @@ struct SmockIntegrationTests {
 
     // MARK: - Stubbing
 
-    @Test
-    func `mock should return single response every time`() async throws {
+    @Test func `mock should return single response every time`() async throws {
         // Arrange
         let value = "one"
 
@@ -91,8 +84,7 @@ struct SmockIntegrationTests {
         #expect(read2 == value)
     }
 
-    @Test
-    func `mock should return ordered responses, repeating last`() async throws {
+    @Test func `mock should return ordered responses, repeating last`() async throws {
         // Arrange
         let value1 = "one"
         let value2 = "two"
@@ -112,8 +104,7 @@ struct SmockIntegrationTests {
         #expect(read3 == value2)
     }
 
-    @Test
-    func `mock should use newer stub groups over older ones`() async throws {
+    @Test func `mock should use newer stub groups over older ones`() async throws {
         // Arrange
         let value1 = "one"
         let value2 = "two"
@@ -130,8 +121,7 @@ struct SmockIntegrationTests {
         #expect(read2 == value2)
     }
 
-    @Test
-    func `mock should fall back to less restrictive stub groups`() async throws {
+    @Test func `mock should fall back to less restrictive stub groups`() async throws {
         // Arrange
         let value1 = "one"
         let value2 = "two"
@@ -152,8 +142,7 @@ struct SmockIntegrationTests {
         #expect(read3 == value2) // relaxed match
     }
 
-    @Test
-    func `mock should run answer block at call time`() async throws {
+    @Test func `mock should run answer block at call time`() async throws {
         // Arrange
         let answer = "answer"
         let didInvokeAnswer = SendableBox(false)
@@ -171,8 +160,7 @@ struct SmockIntegrationTests {
         #expect(read1 == answer)
     }
 
-    @Test
-    func `mock should track overloaded methods separately`() async throws {
+    @Test func `mock should track overloaded methods separately`() async throws {
         // Arrange
         when(mock).overloadedReturn().thenReturn()
         when(mock).overloadedReturn().then(return: "value")
@@ -191,8 +179,7 @@ struct SmockIntegrationTests {
         verify(mock).overloadedReturn().wasCalled(returning: Int.self, .exactly(1))
     }
 
-    @Test
-    func `mock should track overloaded params separately`() async throws {
+    @Test func `mock should track overloaded params separately`() async throws {
         // Arrange
         when(mock).overloadedParam(param: .any(String.self)).thenReturn()
         when(mock).overloadedParam(param: .any(Int.self)).thenReturn()
@@ -206,8 +193,7 @@ struct SmockIntegrationTests {
         verify(mock).overloadedParam(param: .any(Int.self)).wasCalled(.exactly(1))
     }
 
-    @Test
-    func `mock supports stubbing variadic methods`() async throws {
+    @Test func `mock supports stubbing variadic methods`() async throws {
         // Arrange
         when(mock).variadic(.any()).thenReturn()
 
@@ -220,8 +206,7 @@ struct SmockIntegrationTests {
         verify(mock).variadic([1, 2]).wasCalled(.exactly(1))
     }
 
-    @Test
-    func `mock should throw when stubbed`() async throws {
+    @Test func `mock should throw when stubbed`() async throws {
         // Arrange
         when(mock).throwingProperty
             .then(throw: TestError.expected)
@@ -251,8 +236,7 @@ struct SmockIntegrationTests {
         try mock.throwingMethod() // then (continued)
     }
 
-    @Test
-    func `mock should await when async`() async throws {
+    @Test func `mock should await when async`() async throws {
         // Arrange
         let clock = ContinuousClock()
         when(mock).asyncProperty
@@ -297,8 +281,7 @@ struct SmockIntegrationTests {
         #expect(awaited == "awaited")
     }
 
-    @Test
-    func `reset should clear stubbed data`() async throws {
+    @Test func `reset should clear stubbed data`() async throws {
         await #expect(processExitsWith: .failure) {
             let mock = ExampleServiceMock()
             when(mock).readOnlyProperty.then(return: "value")
@@ -316,8 +299,7 @@ struct SmockIntegrationTests {
 
     // MARK: - Args
 
-    @Test
-    func `mock should provide arguments as input to answers`() async throws {
+    @Test func `mock should provide arguments as input to answers`() async throws {
         // Arrange
         when(mock).twoArgMethod(.any(), .any()).then { args in
             // Assert
@@ -331,8 +313,7 @@ struct SmockIntegrationTests {
         mock.twoArgMethod("not empty", 0)
     }
 
-    @Test
-    func `mock should crash for incorrect argument type`() async throws {
+    @Test func `mock should crash for incorrect argument type`() async throws {
         await #expect(processExitsWith: .failure) {
             // Arrange
             let mock = ExampleServiceMock() // Cannot capture external object
@@ -348,8 +329,7 @@ struct SmockIntegrationTests {
 
     // MARK: - Verification
 
-    @Test
-    func `mock should fail verification if property is not read`() {
+    @Test func `mock should fail verification if property is not read`() {
         withKnownIssue {
             // Act - write, but no read
             mock.readWriteProperty = "new value"
@@ -357,8 +337,7 @@ struct SmockIntegrationTests {
         }
     }
 
-    @Test
-    func `mock should fail verification if property is not set`() {
+    @Test func `mock should fail verification if property is not set`() {
         withKnownIssue {
             // Arrange
             when(mock).readWriteProperty.then(return: "value")
@@ -369,16 +348,14 @@ struct SmockIntegrationTests {
         }
     }
 
-    @Test
-    func `mock should fail verification if method is not called`() {
+    @Test func `mock should fail verification if method is not called`() {
         withKnownIssue {
             // Act - no calls
             verify(mock).voidMethod().wasCalled()
         }
     }
 
-    @Test
-    func `mock should track and verify property reads`() async throws {
+    @Test func `mock should track and verify property reads`() async throws {
         // Arrange
         when(mock).readOnlyProperty.then(return: "value")
 
@@ -390,8 +367,7 @@ struct SmockIntegrationTests {
         verify(mock).readOnlyProperty.wasRead(.exactly(2))
     }
 
-    @Test
-    func `mock should track and verify property writes`() async throws {
+    @Test func `mock should track and verify property writes`() async throws {
         // Act
         mock.readWriteProperty = "new value"
         mock.readWriteProperty = "another value"
@@ -406,15 +382,18 @@ struct SmockIntegrationTests {
         verify(mock).readWriteProperty.wasSet(to: "another value", .exactly(1))
     }
 
-    @Test
-    func `mock should track and verify method calls`() async throws {
+    @Test func `mock should track and verify method calls`() async throws {
         // Arrange
-        when(mock).twoArgMethod(.any(), .any()).thenReturn()
+        let stringMatcher = ArgumentMatcher.any(String.self)
+        when(mock).twoArgMethod(stringMatcher, .any()).thenReturn()
 
         // Act
         mock.twoArgMethod("one", 1)
+        #expect(try stringMatcher.actual == "one")
         mock.twoArgMethod("two", 1)
+        #expect(try stringMatcher.actual == "two")
         mock.twoArgMethod("three", 4)
+        #expect(try stringMatcher.actual == "three")
 
         // Assert
         verify(mock).twoArgMethod(.any(), .any()).wasCalled(.exactly(3))
@@ -423,8 +402,7 @@ struct SmockIntegrationTests {
         verify(mock).twoArgMethod("three", 1).wasCalled(.never)
     }
 
-    @Test
-    func `mock should track verified calls and verify no more interactions`() async throws {
+    @Test func `mock should track verified calls and verify no more interactions`() async throws {
         // Arrange
         when(mock).twoArgMethod(.any(), .any()).thenReturn()
 
@@ -465,13 +443,11 @@ struct SmockIntegrationTests {
         verifyNoMoreInteractions(mock)
     }
 
-    @Test
-    func `mock should verify no interactions`() async throws {
+    @Test func `mock should verify no interactions`() async throws {
         verifyNoInteractions(mock)
     }
 
-    @Test
-    func `mock should fail to verify no interactions`() async throws {
+    @Test func `mock should fail to verify no interactions`() async throws {
         // Arrange
         when(mock).voidMethod().thenReturn()
 
@@ -484,8 +460,7 @@ struct SmockIntegrationTests {
         }
     }
 
-    @Test
-    func `mock should verify order of interactions`() async throws {
+    @Test func `mock should verify order of interactions`() async throws {
         // Arrange
         mock.relaxed = true
         when(mock).readOnlyProperty.then(return: "value")
@@ -519,8 +494,7 @@ struct SmockIntegrationTests {
         }
     }
 
-    @Test
-    func `inOrder verification should support multiple mocks`() async throws {
+    @Test func `inOrder verification should support multiple mocks`() async throws {
         // Arrange
         let anotherMock = AnotherServiceMock()
         when(anotherMock).anotherProperty.then(return: 1)

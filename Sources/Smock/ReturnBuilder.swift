@@ -39,7 +39,8 @@ public class ReturnBuilder<T, R: Sendable>: @unchecked Sendable {
     /// Stubs the given `value` to be returned when the associated member is called.
     @discardableResult
     public func then(return value: R) -> Self {
-        smockLogger.debug("[STUB] Will return \(String(describing: value)) for \(self.callDescription)")
+        let description = value is Void ? "Void" : String(describing: value)
+        smockLogger.debug("[STUB] Will return \(description) for \(self.callDescription)")
         stubByType({ _ in value })
         return self
     }

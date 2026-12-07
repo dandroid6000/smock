@@ -10,34 +10,29 @@ import Testing
 @testable import Smock
 
 struct CallTests {
-    @Test
-    func `description represents property getter`() async throws {
+    @Test func `description represents property getter`() async throws {
         verify(signature: "foo", expecting: ".foo")
         verify(signature: "bar", expecting: ".bar")
     }
 
-    @Test
-    func `description represents property setter`() async throws {
+    @Test func `description represents property setter`() async throws {
         verify(signature: "foo", with: [3], expecting: ".foo = 3")
         verify(signature: "bar", with: ["three"], expecting: ".bar = three")
     }
 
-    @Test
-    func `description represents methods with parameters passed`() async throws {
+    @Test func `description represents methods with parameters passed`() async throws {
         verify(signature: "foo()", with: [], expecting: ".foo()")
         verify(signature: "bar(a: Int, b: String)", with: [3, "two"], expecting: ".bar(a: 3, b: two)")
         verify(signature: "bar(_: Int, c: String)", with: [3, "two"], expecting: ".bar(3, c: two)")
     }
 
-    @Test
-    func `description represents methods without parameters passed`() async throws {
+    @Test func `description represents methods without parameters passed`() async throws {
         verify(signature: "foo()", expecting: ".foo()")
         verify(signature: "bar(a: Int, b: String)", expecting: ".bar(a:b:)")
         verify(signature: "baz(_: Int, c: String)", expecting: ".baz(_:c:)")
     }
 
-    @Test
-    func `description represents subscript reads`() async throws {
+    @Test func `description represents subscript reads`() async throws {
         verify(
             signature: "subscript(index: Int) -> String",
             with: [1],
@@ -50,8 +45,7 @@ struct CallTests {
         )
     }
 
-    @Test
-    func `description represents subscript writes`() async throws {
+    @Test func `description represents subscript writes`() async throws {
         verify(
             signature: "subscript(index: Int) -> String",
             with: [1, "new"],
