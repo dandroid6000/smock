@@ -70,14 +70,10 @@ protocol AnyProducer: Sendable {}
 
 /// A container which wraps a set of arguments and provides strongly-typed conveniences for access.
 public struct Args {
-    /// Argument errors.
-    enum Error: Swift.Error {
-        /// An invalid type was supplied when retrieving an argument.
-        case invalidType
-    }
 
     /// The number of arguments.
     public var count: Int { args.count }
+
     /// True if there are no arguments.
     public var isEmpty: Bool { args.isEmpty }
 

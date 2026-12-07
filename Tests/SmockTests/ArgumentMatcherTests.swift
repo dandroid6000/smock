@@ -11,6 +11,12 @@ import Testing
 
 struct ArgumentMatcherTests {
     @Test func `literal values should initialize in .equalTo(_) mode`() async throws {
+        let nilMatcher: ArgumentMatcher<Int?> = nil
+        guard case .equalTo(nil) = nilMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
         let boolMatcher: ArgumentMatcher = true
         guard case .equalTo(true) = boolMatcher.mode else {
             Issue.record("Incorrect matcher mode")
@@ -101,24 +107,29 @@ struct ArgumentMatcherTests {
         #expect(!optionalMatcher.matches(CustomClass(a: "a")))
     }
 
-    @Test func `matcher captures actual value`() async throws {
-        let any = ArgumentMatcher<Int>.any()
-        let equalTo = ArgumentMatcher<Int>.equalTo(2)
+    @Test func `matcher relays captured values to captors`() async throws {
+        let captor = ArgumentCaptor<Int>()
+        #expect(throws: ArgumentNotCaptured.self) { try captor.captured }
+        #expect(captor.allCaptured.isEmpty)
 
-        #expect(throws: MatcherNotInvoked.self) {
-            _ = try any.actual
-        }
+        // Create matcher, still not captured
+        let matcher = captor.capture()
+        #expect(throws: ArgumentNotCaptured.self) { try captor.captured }
 
-        #expect(throws: MatcherNotInvoked.self) {
-            _ = try equalTo.actual
-        }
+        // Capture and confirm
+        matcher.capture(1)
+        #expect(try captor.captured == 1)
+        #expect(captor.allCaptured == [1])
 
-        #expect(any.matches(1))
-        #expect(try any.actual == 1)
+        matcher.capture(2)
+        #expect(try captor.captured == 2)
+        #expect(captor.allCaptured == [1, 2])
 
-        // Matcher fails, but can check actual
-        #expect(!equalTo.matches(1))
-        #expect(try equalTo.actual == 1)
+        // Confirm optional type behavior
+        let optionalCaptor = ArgumentCaptor<String?>()
+        #expect(throws: ArgumentNotCaptured.self) { try optionalCaptor.captured }
+        optionalCaptor.capture().capture(nil)
+        #expect(try optionalCaptor.captured == nil)
     }
 
     @Test func `equalTo(_) matcher should match Equatable values`() async throws {

@@ -384,22 +384,22 @@ struct SmockIntegrationTests {
 
     @Test func `mock should track and verify method calls`() async throws {
         // Arrange
-        let stringMatcher = ArgumentMatcher.any(String.self)
-        when(mock).twoArgMethod(stringMatcher, .any()).thenReturn()
+        when(mock).twoArgMethod(.any(), .any()).thenReturn()
 
         // Act
         mock.twoArgMethod("one", 1)
-        #expect(try stringMatcher.actual == "one")
         mock.twoArgMethod("two", 1)
-        #expect(try stringMatcher.actual == "two")
         mock.twoArgMethod("three", 4)
-        #expect(try stringMatcher.actual == "three")
 
         // Assert
+        let captor = ArgumentCaptor<String>()
         verify(mock).twoArgMethod(.any(), .any()).wasCalled(.exactly(3))
-        verify(mock).twoArgMethod(.any(), 1).wasCalled(.exactly(2))
+        verify(mock).twoArgMethod(captor.capture(), 1).wasCalled(.exactly(2))
         verify(mock).twoArgMethod("three", 4).wasCalled(.exactly(1))
         verify(mock).twoArgMethod("three", 1).wasCalled(.never)
+
+        // Confirm captor captures 2nd call value
+        #expect(try captor.captured == "two")
     }
 
     @Test func `mock should track verified calls and verify no more interactions`() async throws {

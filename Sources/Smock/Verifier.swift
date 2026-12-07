@@ -75,8 +75,16 @@ public class Verifier<T> {
             )
         }
 
-        // Retreive the relevant call for the result
+        // Retreive the relevant call for the result (may be nil, e.g. .never)
         let verified = calls.last { $0.isVerified }
+
+        // Handle capturing matchers on the verified call
+        if let verified {
+            zip(verified.params, params).forEach { actual, matcher in
+                matcher.capture(actual)
+            }
+        }
+
         return VerificationResult(signature: signature, call: verified, filePath: filePath, line: line)
     }
 }
@@ -88,7 +96,7 @@ public class MethodVerifier<T, R>: Verifier<T> {
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
         // Wrap ArgumentMatchers to store in array
         var paramArray: [AnyArgumentMatcher] = []
-        repeat paramArray.append(each params as AnyArgumentMatcher)
+        repeat paramArray.append(each params)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 
@@ -129,7 +137,7 @@ public class PropertyVerifier<T, R: Sendable>: Verifier<T> {
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
         // Wrap ArgumentMatchers to store in array
         var paramArray: [AnyArgumentMatcher] = []
-        repeat paramArray.append(each params as AnyArgumentMatcher)
+        repeat paramArray.append(each params)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 

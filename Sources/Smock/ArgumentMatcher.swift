@@ -13,13 +13,10 @@ import Synchronization
 import Mutex
 #endif
 
-/// The matcher must be invoked before accessing the `actual` value.
-struct MatcherNotInvoked: Error {}
-
 /// A typed matcher that can be used to stub or verify mock behavior.
 ///
 /// The matcher can be initialized by most literal types, or using the `.any` or `.equalTo(_:)` factories.
-public final class ArgumentMatcher<T: Sendable>: AnyArgumentMatcher, @unchecked Sendable {
+public struct ArgumentMatcher<T: Sendable>: AnyArgumentMatcher {
     /// Matches any argument.
     ///
     /// - parameter type: The argument type. Defaults to `T.self`, but can be passed explicitly to disambiguate
@@ -34,23 +31,11 @@ public final class ArgumentMatcher<T: Sendable>: AnyArgumentMatcher, @unchecked 
 
     internal enum Mode {
         case any
+        case captor(@Sendable (T) -> Void)
         case equalTo(T)
     }
 
-    /// The actual value passed to `matches(_:)`.
-    /// - throws: `MatcherNotInvoked` if accessed before `matches(_:)` is invoked.
-    public var actual: T {
-        get throws(MatcherNotInvoked) {
-            switch _actual.withLock({ $0 }) {
-            case .none: throw MatcherNotInvoked()
-            case .some(let value): return value
-            }
-        }
-    }
-
     internal let mode: Mode
-
-    private let _actual = Mutex<T?>(.none)
 
     fileprivate init(mode: Mode) {
         self.mode = mode
@@ -60,11 +45,8 @@ public final class ArgumentMatcher<T: Sendable>: AnyArgumentMatcher, @unchecked 
         // Ensure types match
         guard let typed = other as? T else { return false }
 
-        // Capture the actual value
-        _actual.withLock { $0 = typed }
-
         switch mode {
-        case .any:
+        case .any, .captor:
             return other is T
         case .equalTo(let equatable as any Equatable):
             return Self.isEqual(equatable, typed)
@@ -75,6 +57,13 @@ public final class ArgumentMatcher<T: Sendable>: AnyArgumentMatcher, @unchecked 
             let otherRef = other as AnyObject
             return valueRef === otherRef
         }
+    }
+
+    func capture(_ value: Any?) {
+        // API design should force matching types
+        guard let typed = value as? T, case .captor(let onCapture) = mode else { return }
+
+        onCapture(typed)
     }
 
     /// Generic method to cast and compare Equatable types
@@ -88,6 +77,7 @@ extension ArgumentMatcher: CustomStringConvertible {
     public var description: String {
         switch mode {
         case .any: ".any"
+        case .captor: ".captor"
         case .equalTo(let value): "\(value)"
         }
     }
@@ -95,16 +85,23 @@ extension ArgumentMatcher: CustomStringConvertible {
 
 // MARK: Literal conformance
 
+// e.g. `nil` is interpreted as `.equalTo(nil)`
+extension ArgumentMatcher: ExpressibleByNilLiteral where T: ExpressibleByNilLiteral {
+    public init(nilLiteral: Void) {
+        self.init(mode: .equalTo(nil))
+    }
+}
+
 // e.g., `true` is interpreted as `.equalTo(true)`
 extension ArgumentMatcher: ExpressibleByBooleanLiteral where T == BooleanLiteralType {
-    public convenience init(booleanLiteral value: BooleanLiteralType) {
+    public init(booleanLiteral value: BooleanLiteralType) {
         self.init(mode: .equalTo(value))
     }
 }
 
 // e.g., `2` is interpreted as `.equalTo(2)`
 extension ArgumentMatcher: ExpressibleByIntegerLiteral where T == IntegerLiteralType {
-    public convenience init(integerLiteral value: IntegerLiteralType) {
+    public init(integerLiteral value: IntegerLiteralType) {
         self.init(mode: .equalTo(value))
     }
 }
@@ -112,7 +109,7 @@ extension ArgumentMatcher: ExpressibleByIntegerLiteral where T == IntegerLiteral
 // e.g., `1.5` is interpreted as `.equalTo(1.5)`
 // Note: Using T: BinaryFloatingPoint to cover both Float and Double
 extension ArgumentMatcher: ExpressibleByFloatLiteral where T: BinaryFloatingPoint {
-    public convenience init(floatLiteral value: FloatLiteralType) {
+    public init(floatLiteral value: FloatLiteralType) {
         // Invoke T.init to cast to the correct type
         self.init(mode: .equalTo(T(value)))
     }
@@ -120,22 +117,22 @@ extension ArgumentMatcher: ExpressibleByFloatLiteral where T: BinaryFloatingPoin
 
 // e.g., `"foo"` is interpreted as `.equalTo("foo")`
 extension ArgumentMatcher: ExpressibleByStringLiteral, ExpressibleByExtendedGraphemeClusterLiteral, ExpressibleByUnicodeScalarLiteral where T == StringLiteralType {
-    public convenience init(stringLiteral value: StringLiteralType) {
+    public init(stringLiteral value: StringLiteralType) {
         self.init(mode: .equalTo(value))
     }
 
-    public convenience init(extendedGraphemeClusterLiteral value: StringLiteralType) {
+    public init(extendedGraphemeClusterLiteral value: StringLiteralType) {
         self.init(mode: .equalTo(value))
     }
 
-    public convenience init(unicodeScalarLiteral value: StringLiteralType) {
+    public init(unicodeScalarLiteral value: StringLiteralType) {
         self.init(mode: .equalTo(value))
     }
 }
 
 // e.g., `[1,2,3]` is interpreted as `.equalTo([1,2,3])`
 extension ArgumentMatcher: ExpressibleByArrayLiteral where T: ExpressibleByArrayLiteral {
-    public convenience init(arrayLiteral elements: T.ArrayLiteralElement...) {
+    public init(arrayLiteral elements: T.ArrayLiteralElement...) {
         if let array = elements as? T {
             self.init(mode: .equalTo(array))
         } else {
@@ -146,7 +143,7 @@ extension ArgumentMatcher: ExpressibleByArrayLiteral where T: ExpressibleByArray
 
 // e.g., `{"id":123}` is interpreted as `.equalTo({"id":123})`
 extension ArgumentMatcher: ExpressibleByDictionaryLiteral where T: ExpressibleByDictionaryLiteral, T.Key: Hashable {
-    public convenience init(dictionaryLiteral elements: (T.Key, T.Value)...) {
+    public init(dictionaryLiteral elements: (T.Key, T.Value)...) {
         if let dictionary = Dictionary(uniqueKeysWithValues: elements) as? T {
             self.init(mode: .equalTo(dictionary))
         } else {
@@ -161,5 +158,63 @@ extension ArgumentMatcher: ExpressibleByDictionaryLiteral where T: ExpressibleBy
 protocol AnyArgumentMatcher: Sendable {
     /// Indicates whether this matcher matches the value of `other`.
     func matches(_ other: Any?) -> Bool
+
+    /// Forwards the given `value`, to the `onCapture` closure, if set.
+    func capture(_ value: Any?)
 }
+
+// MARK: - ArgumentCaptor
+
+/// The value must be captured before accessing the `captured` value.
+struct ArgumentNotCaptured: Error, CustomStringConvertible {
+    var description: String { "The argument has not yet been captured" }
+}
+
+/// A typed captor that captures actual argument values.
+///
+/// Invoke the `.capture()` method to obtain a specialized ``ArgumentMatcher`` that will populate this captor.
+///
+/// ```swift
+/// let captor = ArgumentCaptor<Int>()
+/// verify(mock).myMethod(captor.capture()).wasCalled()
+/// #expect(try captor.captured == 1)
+/// ```
+public class ArgumentCaptor<T: Sendable>: @unchecked Sendable {
+    /// The captured value.
+    ///
+    /// If the verified method was called multiple times, this will be the latest value.
+    ///
+    /// - throws: ``ArgumentNotCaptured`` if the verified method was never called.
+    public var captured: T {
+        get throws {
+            guard let value = _captured.withLock({ $0 }).last else {
+                throw ArgumentNotCaptured()
+            }
+
+            return value
+        }
+    }
+
+    /// All captured values. May be empty if the verified method was never called.
+    public var allCaptured: [T] { _captured.withLock { $0 } }
+
+    private let _captured = Mutex<[T]>([])
+
+    public init() {}
+
+    /// Provides a specialized ``ArgumentMatcher``, equivalent to `.any()`, which updates the captured value when verified.
+    ///
+    /// **Example:**
+    /// ```swift
+    /// let captor = ArgumentCaptor<Int>()
+    /// verify(mock).myMethod(captor.capture()).wasCalled()
+    /// #expect(try captor.captured == 1)
+    /// ```
+    public func capture() -> ArgumentMatcher<T> {
+        .init(mode: .captor { [weak self] value in
+            self?._captured.withLock { $0.append(value) }
+        })
+    }
+}
+
 #endif
