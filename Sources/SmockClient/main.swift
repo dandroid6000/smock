@@ -21,7 +21,7 @@ protocol MyService: AnyObject {
     static func staticOptionalMethod() -> Int?
     static func staticReturningMethod() -> Int
     static func staticAsyncMethod() async
-
+    
     var readWriteProperty: String { get set }
     var readOnlyProperty: String { get }
     var asyncProperty: Int { get async }
@@ -47,7 +47,7 @@ protocol MyService: AnyObject {
     func overloadedReturn() -> Int
 
     func overloadedParam(param: String)
-    func overloadedParam(param: Int)
+    func overloadedParam(param: Float)
 
     func paramAndReturn(param: Int) -> String
 
@@ -60,6 +60,9 @@ protocol MyService: AnyObject {
 }
 
 let mock = MyServiceMock()
+
+when(mock).overloadedParam(param: 2.5).thenReturn()
+mock.overloadedParam(param: 2.5)
 
 let box = SendableBox(false)
 
@@ -79,7 +82,14 @@ mock.rethrowingMethod {
     throw AnError.anError
 }
 
-verify(mock).rethrowingMethod(task: .any()).wasCalled()
+let captor = ArgumentCaptor<@Sendable () throws -> Void>()
+verify(mock).rethrowingMethod(task: captor.capture()).wasCalled()
+let closure = try captor.value
+do {
+    try closure()
+} catch {
+    print("CAUGHT AGAIN: \(error)")
+}
 
 @Mockable
 struct MyType: MyTypeProtocol {

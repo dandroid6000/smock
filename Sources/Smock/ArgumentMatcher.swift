@@ -6,6 +6,7 @@
 //
 
 #if DEBUG
+import IssueReporting
 #if swift(>=6.0)
 import Synchronization
 #else
@@ -31,7 +32,10 @@ public struct ArgumentMatcher<T: Sendable>: AnyArgumentMatcher {
 
     internal enum Mode {
         case any
-        case captor(@Sendable (T) -> Void)
+        case captor(
+            onCapture: @Sendable (T) -> Void,
+            onContext: @Sendable (ArgumentContext) -> Void
+        )
         case equalTo(T)
     }
 
@@ -59,9 +63,15 @@ public struct ArgumentMatcher<T: Sendable>: AnyArgumentMatcher {
         }
     }
 
+    func assignContext(_ context: ArgumentContext) {
+        guard case .captor(_, let onContext) = mode else { return }
+
+        onContext(context)
+    }
+
     func capture(_ value: Any?) {
         // API design should force matching types
-        guard let typed = value as? T, case .captor(let onCapture) = mode else { return }
+        guard let typed = value as? T, case .captor(let onCapture, _) = mode else { return }
 
         onCapture(typed)
     }
@@ -152,6 +162,12 @@ extension ArgumentMatcher: ExpressibleByDictionaryLiteral where T: ExpressibleBy
     }
 }
 
+/// Indentifies the context in which an ``ArgumentMatcher`` is operating.
+internal enum ArgumentContext {
+    case stubbing
+    case verifying
+}
+
 // MARK: - AnyArgumentMatcher
 
 // Type-erased protocol
@@ -163,11 +179,31 @@ protocol AnyArgumentMatcher: Sendable {
     func capture(_ value: Any?)
 }
 
+/// Sets the `context` on each matcher, then wraps the pack in a type-erased array.
+func argumentMatcherArray<each T: Sendable>(
+    from matchers: repeat ArgumentMatcher<each T>,
+    context: ArgumentContext
+) -> [AnyArgumentMatcher] {
+    var array: [AnyArgumentMatcher] = []
+    for matcher in repeat each matchers {
+        matcher.assignContext(context)
+        array.append(matcher)
+    }
+    return array
+}
+
 // MARK: - ArgumentCaptor
 
 /// The value must be captured before accessing the `captured` value.
 struct ArgumentNotCaptured: Error, CustomStringConvertible {
     var description: String { "The argument has not yet been captured" }
+}
+
+/// ArgumentCaptor should only be used when verifying.
+struct InvalidCaptureContext: Error, CustomStringConvertible {
+    var description: String {
+        "ArgumentCaptor.capture() should only be used when verifying. When stubbing, a captor will behave like .any() but will not capture values."
+    }
 }
 
 /// A typed captor that captures actual argument values.
@@ -177,17 +213,41 @@ struct ArgumentNotCaptured: Error, CustomStringConvertible {
 /// ```swift
 /// let captor = ArgumentCaptor<Int>()
 /// verify(mock).myMethod(captor.capture()).wasCalled()
-/// #expect(try captor.captured == 1)
+/// #expect(try captor.value == 1)
+/// ```
+///
+/// Subscripts arguments are captured similary; however, capturing property writes is done through `.wasSet(_)`.
+///
+/// ```swift
+/// let subscriptCaptor = ArgumentCaptor<Int>()
+/// verify(mock)[subscriptCaptor.capture()].wasRead()
+/// #expect(try subscriptCaptor.value == 2)
+///
+/// let propertyCaptor = ArgumentCaptor<Int>()
+/// verify(mock).aProperty.wasSet(to: propertyCaptor.capture())
+/// #expect(try propertyCaptor.value == 3)
 /// ```
 public class ArgumentCaptor<T: Sendable>: @unchecked Sendable {
+    struct State {
+        var captured: [T] = []
+        var isValidContext: Bool = true
+    }
+
     /// The captured value.
     ///
     /// If the verified method was called multiple times, this will be the latest value.
     ///
-    /// - throws: ``ArgumentNotCaptured`` if the verified method was never called.
-    public var captured: T {
+    /// - throws:
+    ///   - ``ArgumentNotCaptured`` if the verified method was never called.
+    ///   - ``InvalidCaptureContext`` if `capture()` was invoked during stubbing instead of verifying.
+    public var value: T {
         get throws {
-            guard let value = _captured.withLock({ $0 }).last else {
+            let state = _state.withLock { $0 }
+            guard state.isValidContext else {
+                throw InvalidCaptureContext()
+            }
+
+            guard let value = state.captured.last else {
                 throw ArgumentNotCaptured()
             }
 
@@ -196,9 +256,9 @@ public class ArgumentCaptor<T: Sendable>: @unchecked Sendable {
     }
 
     /// All captured values. May be empty if the verified method was never called.
-    public var allCaptured: [T] { _captured.withLock { $0 } }
+    public var allValues: [T] { _state.withLock { $0.captured } }
 
-    private let _captured = Mutex<[T]>([])
+    let _state = Mutex(State())
 
     public init() {}
 
@@ -208,13 +268,51 @@ public class ArgumentCaptor<T: Sendable>: @unchecked Sendable {
     /// ```swift
     /// let captor = ArgumentCaptor<Int>()
     /// verify(mock).myMethod(captor.capture()).wasCalled()
-    /// #expect(try captor.captured == 1)
+    /// #expect(try captor.value == 1)
     /// ```
-    public func capture() -> ArgumentMatcher<T> {
-        .init(mode: .captor { [weak self] value in
-            self?._captured.withLock { $0.append(value) }
+    ///
+    /// Subscripts arguments are captured similary; however, capturing property writes is done through `.wasSet(_)`.
+    ///
+    /// ```swift
+    /// let subscriptCaptor = ArgumentCaptor<Int>()
+    /// verify(mock)[subscriptCaptor.capture()].wasRead()
+    /// #expect(try subscriptCaptor.value == 2)
+    ///
+    /// let propertyCaptor = ArgumentCaptor<Int>()
+    /// verify(mock).aProperty.wasSet(to: propertyCaptor.capture())
+    /// #expect(try propertyCaptor.value == 3) 
+    public func capture(
+        fileID: StaticString = #fileID,
+        filePath: StaticString = #filePath,
+        line: UInt = #line,
+        column: UInt = #column
+    ) -> ArgumentMatcher<T> {
+        // Reset state in case the captor is reused
+        _state.withLock { $0.captured.removeAll() }
+
+        // Construct the capturing matcher
+        return .init(mode: .captor { [weak self] value in
+            // Track the captured value
+            self?._state.withLock { $0.captured.append(value) }
+        } onContext: { [weak self] context in
+            guard let self else { return }
+
+            // Track if used in an invalid context (determines error type)
+            let isValid = context == .verifying
+            self._state.withLock { $0.isValidContext = isValid }
+
+            // If invalid, report immediately
+            if !isValid {
+                reportIssue(
+                    String(describing: InvalidCaptureContext()),
+                    severity: .warning,
+                    fileID: fileID,
+                    filePath: filePath,
+                    line: line,
+                    column: column
+                )
+            }
         })
     }
 }
-
 #endif

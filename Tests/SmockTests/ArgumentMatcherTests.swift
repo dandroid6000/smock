@@ -109,27 +109,47 @@ struct ArgumentMatcherTests {
 
     @Test func `matcher relays captured values to captors`() async throws {
         let captor = ArgumentCaptor<Int>()
-        #expect(throws: ArgumentNotCaptured.self) { try captor.captured }
-        #expect(captor.allCaptured.isEmpty)
+        #expect(throws: ArgumentNotCaptured.self) { try captor.value }
+        #expect(captor.allValues.isEmpty)
 
         // Create matcher, still not captured
         let matcher = captor.capture()
-        #expect(throws: ArgumentNotCaptured.self) { try captor.captured }
+        #expect(throws: ArgumentNotCaptured.self) { try captor.value }
 
         // Capture and confirm
         matcher.capture(1)
-        #expect(try captor.captured == 1)
-        #expect(captor.allCaptured == [1])
+        #expect(try captor.value == 1)
+        #expect(captor.allValues == [1])
 
         matcher.capture(2)
-        #expect(try captor.captured == 2)
-        #expect(captor.allCaptured == [1, 2])
+        #expect(try captor.value == 2)
+        #expect(captor.allValues == [1, 2])
 
         // Confirm optional type behavior
         let optionalCaptor = ArgumentCaptor<String?>()
-        #expect(throws: ArgumentNotCaptured.self) { try optionalCaptor.captured }
+        #expect(throws: ArgumentNotCaptured.self) { try optionalCaptor.value }
         optionalCaptor.capture().capture(nil)
-        #expect(try optionalCaptor.captured == nil)
+        #expect(try optionalCaptor.value == nil)
+    }
+
+    @Test func `matcher relays context to captors`() async throws {
+        let captor = ArgumentCaptor<Int>()
+        withKnownIssue {
+            // Issue is recorded on THIS line when `assignContext` passes .stubbing
+            let matcher = captor.capture()
+
+            // Assign invalid context and confirm
+            matcher.assignContext(.stubbing)
+            #expect(throws: InvalidCaptureContext.self) { try captor.value }
+
+            // Assign valid context and confirm
+            matcher.assignContext(.verifying)
+            #expect(throws: ArgumentNotCaptured.self) { try captor.value }
+
+            matcher.capture(1)
+            #expect(try! captor.value == 1)
+            #expect(captor.allValues == [1])
+        }
     }
 
     @Test func `equalTo(_) matcher should match Equatable values`() async throws {

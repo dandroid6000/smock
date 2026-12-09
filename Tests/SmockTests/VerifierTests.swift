@@ -19,8 +19,29 @@ class VerifierTests {
         SmockStatic.reset()
     }
 
-    @Test
-    func `MethodVerifier.wasCalled(_:) verifies calls matching params`() async throws {
+    @Test func `public init sets valid context on captors`() async throws {
+        // Arrange
+        let signature = "test"
+        let methodCaptor = ArgumentCaptor<Int>()
+        let subscriptCaptor = ArgumentCaptor<Int>()
+        let propertyCaptor = ArgumentCaptor<Int>()
+
+        // Act
+        _ = MethodVerifier<ExampleService, Int>(mock: mock, signature: signature, params: methodCaptor.capture())
+        _ = PropertyVerifier<ExampleService, Int>(mock: mock, signature: "test", params: subscriptCaptor.capture())
+
+        // Properties apply context during verification
+        mock.trackCall("test", params: 1)
+        WritablePropertyVerifier<ExampleService, Int>(mock: mock, signature: "test")
+            .wasSet(to: propertyCaptor.capture())
+
+        // Assert
+        #expect(methodCaptor._state.withLock { $0.isValidContext })
+        #expect(propertyCaptor._state.withLock { $0.isValidContext })
+        #expect(subscriptCaptor._state.withLock { $0.isValidContext })
+    }
+
+    @Test func `MethodVerifier.wasCalled(_:) verifies calls matching params`() async throws {
         let noParamsVerifier = MethodVerifier<ExampleService, Int>(mock: mock, signature: "test")
         let anyInt = [ArgumentMatcher<Int>.any()]
         let anyIntVerifier = MethodVerifier<ExampleService, Int>(mock: mock, signature: "test", params: anyInt)
@@ -50,8 +71,7 @@ class VerifierTests {
         anyStringVerifier.wasCalled(.exactly(1))
     }
 
-    @Test
-    func `PropertyVerifier.wasRead(_:) verifies reads`() async throws {
+    @Test func `PropertyVerifier.wasRead(_:) verifies reads`() async throws {
         let verifier = PropertyVerifier<ExampleService, Int>(mock: mock, signature: "test")
 
         verifier.wasRead(.never)
@@ -65,8 +85,7 @@ class VerifierTests {
         verifier.wasRead(.exactly(1))
     }
 
-    @Test
-    func `PropertyVerifier.wasSet(_:) verifies writes`() async throws {
+    @Test func `PropertyVerifier.wasSet(_:) verifies writes`() async throws {
         let verifier = WritablePropertyVerifier<ExampleService, Int>(mock: mock, signature: "test")
 
         verifier.wasRead(.never)
@@ -83,8 +102,7 @@ class VerifierTests {
         verifier.wasSet(.exactly(1))
     }
 
-    @Test
-    func `PropertyVerifier.wasSet(to:_:) verifies explicit writes`() async throws {
+    @Test func `PropertyVerifier.wasSet(to:_:) verifies explicit writes`() async throws {
         let verifier = WritablePropertyVerifier<ExampleService, Int>(mock: mock, signature: "test")
 
         // Set and verify
@@ -94,8 +112,7 @@ class VerifierTests {
         verifier.wasSet(to: 2, .exactly(1))
     }
 
-    @Test
-    func `verifyNoInteractions asserts no calls were made`() async throws {
+    @Test func `verifyNoInteractions asserts no calls were made`() async throws {
         verifyNoInteractions(mock)
         verifyNoInteractions(ExampleServiceMock.self)
 
@@ -110,8 +127,7 @@ class VerifierTests {
         }
     }
 
-    @Test
-    func `verifyNoMoreInteractions asserts no unverified calls were made`() async throws {
+    @Test func `verifyNoMoreInteractions asserts no unverified calls were made`() async throws {
         verifyNoMoreInteractions(mock)
         verifyNoMoreInteractions(ExampleServiceMock.self)
 
@@ -135,8 +151,7 @@ class VerifierTests {
     }
 
     // inOrder
-    @Test
-    func `inOrder verifies call order`() async throws {
+    @Test func `inOrder verifies call order`() async throws {
         let verifier1 = PropertyVerifier<ExampleService, Int>(mock: mock, signature: "test1")
         let verifier2 = PropertyVerifier<ExampleService, Int>(mock: mock, signature: "test2")
         let verifier3 = PropertyVerifier<ExampleService, Int>(mock: mock, signature: "test3")

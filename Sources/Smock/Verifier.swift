@@ -75,15 +75,15 @@ public class Verifier<T> {
             )
         }
 
-        // Retreive the relevant call for the result (may be nil, e.g. .never)
-        let verified = calls.last { $0.isVerified }
-
-        // Handle capturing matchers on the verified call
-        if let verified {
-            zip(verified.params, params).forEach { actual, matcher in
+        // Populate capturing matchers
+        for call in calls {
+            zip(call.params, params).forEach { actual, matcher in
                 matcher.capture(actual)
             }
         }
+
+        // Retreive the relevant call for the result (may be nil, e.g. .never)
+        let verified = calls.last { $0.isVerified }
 
         return VerificationResult(signature: signature, call: verified, filePath: filePath, line: line)
     }
@@ -94,9 +94,8 @@ public class MethodVerifier<T, R>: Verifier<T> {
     /// Creates a new verifier for the given mock, member signature, and argument matchers.
     /// - Warning: This method is called by generated code and should not be invoked directly.
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
-        // Wrap ArgumentMatchers to store in array
-        var paramArray: [AnyArgumentMatcher] = []
-        repeat paramArray.append(each params)
+        // Store matchers in type-erased array with context
+        let paramArray = argumentMatcherArray(from: repeat each params, context: .verifying)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 
@@ -135,9 +134,9 @@ public class PropertyVerifier<T, R: Sendable>: Verifier<T> {
     /// Creates a new verifier for the given mock and member signature.
     /// - Warning: This method is called by generated code and should not be invoked directly.
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
-        // Wrap ArgumentMatchers to store in array
-        var paramArray: [AnyArgumentMatcher] = []
-        repeat paramArray.append(each params)
+        // Note: params are used by subscripts, not properties
+        // Store matchers in type-erased array with context
+        let paramArray = argumentMatcherArray(from: repeat each params, context: .verifying)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 
@@ -185,8 +184,9 @@ public class WritablePropertyVerifier<T, R: Sendable>: PropertyVerifier<T, R> {
         filePath: StaticString = #filePath,
         line: UInt = #line
     ) -> VerificationResult {
-        let params = [value as AnyArgumentMatcher]
-        return verify(params: params, by: verification, filePath: filePath, line: line)
+        // Store matcher in type-erased array with context
+        let paramArray = argumentMatcherArray(from: value, context: .verifying)
+        return verify(params: paramArray, by: verification, filePath: filePath, line: line)
     }
 }
 

@@ -380,11 +380,22 @@ struct SmockIntegrationTests {
 
         // Explicit param only matches exact case
         verify(mock).readWriteProperty.wasSet(to: "another value", .exactly(1))
+
+        // Captured param reports values
+        let captor = ArgumentCaptor<String>()
+        verify(mock).readWriteProperty.wasSet(to: captor.capture())
+        #expect(try captor.value == "another value")
+        #expect(captor.allValues == ["new value", "another value"])
     }
 
     @Test func `mock should track and verify method calls`() async throws {
         // Arrange
-        when(mock).twoArgMethod(.any(), .any()).thenReturn()
+        // Invalid captor context, behaves like .any(), but doesn't capture
+        let invalidCaptor = ArgumentCaptor<String>()
+        withKnownIssue {
+            // Invoking capture() when stubbing posts a warning
+            when(mock).twoArgMethod(invalidCaptor.capture(), .any()).thenReturn()
+        }
 
         // Act
         mock.twoArgMethod("one", 1)
@@ -393,13 +404,52 @@ struct SmockIntegrationTests {
 
         // Assert
         let captor = ArgumentCaptor<String>()
-        verify(mock).twoArgMethod(.any(), .any()).wasCalled(.exactly(3))
+        verify(mock).twoArgMethod(captor.capture(), .any()).wasCalled(.exactly(3))
+        #expect(try captor.value == "three")
+        #expect(captor.allValues == ["one", "two", "three"])
+
+        // Same captor resets on next use
         verify(mock).twoArgMethod(captor.capture(), 1).wasCalled(.exactly(2))
+        #expect(try captor.value == "two")
+        #expect(captor.allValues == ["one", "two"])
+
         verify(mock).twoArgMethod("three", 4).wasCalled(.exactly(1))
         verify(mock).twoArgMethod("three", 1).wasCalled(.never)
 
-        // Confirm captor captures 2nd call value
-        #expect(try captor.captured == "two")
+        // Invalid captor should report and throw
+        #expect(throws: InvalidCaptureContext.self) {
+            _ = try invalidCaptor.value
+        }
+    }
+
+    @Test func `mock should track and verify subscripts`() async throws {
+        // Arrange
+        // Invalid captor context, behaves like .any(), but doesn't capture
+        let invalidCaptor = ArgumentCaptor<Int>()
+        withKnownIssue {
+            // Invoking capture() when stubbing posts a warning
+            when(mock)[invalidCaptor.capture()].then(return: "one")
+        }
+        when(mock)[.any()].then(return: 2)
+
+        // Act
+        #expect(mock[1] == "one")
+        #expect(mock["two"] == 2)
+        mock["three"] = 3
+
+        // Assert
+        let captor = ArgumentCaptor<String>()
+        verify(mock)[1].wasRead()
+        verify(mock)[captor.capture()].wasRead()
+        verify(mock)["three"].wasSet(to: 3)
+
+        // Confirm capture
+        #expect(try captor.value == "two")
+
+        // Invalid captor should report and throw
+        #expect(throws: InvalidCaptureContext.self) {
+            _ = try invalidCaptor.value
+        }
     }
 
     @Test func `mock should track verified calls and verify no more interactions`() async throws {

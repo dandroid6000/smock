@@ -30,9 +30,8 @@ public class ReturnBuilder<T, R: Sendable>: @unchecked Sendable {
     /// Creates a new builder for the given mock, member signature, and argument matchers.
     /// - Warning: This method is called by generated code and should not be invoked directly.
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
-        // Wrap ArgumentMatchers to store in array
-        var paramArray: [AnyArgumentMatcher] = []
-        repeat paramArray.append(each params as AnyArgumentMatcher)
+        // Store matchers in type-erased array with context
+        let paramArray = argumentMatcherArray(from: repeat each params, context: .stubbing)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 
