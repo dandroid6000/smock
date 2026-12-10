@@ -30,16 +30,16 @@ public class ReturnBuilder<T, R: Sendable>: @unchecked Sendable {
     /// Creates a new builder for the given mock, member signature, and argument matchers.
     /// - Warning: This method is called by generated code and should not be invoked directly.
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
-        // Wrap ArgumentMatchers to store in array
-        var paramArray: [AnyArgumentMatcher] = []
-        repeat paramArray.append(each params as AnyArgumentMatcher)
+        // Store matchers in type-erased array with context
+        let paramArray = argumentMatcherArray(from: repeat each params, context: .stubbing)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 
     /// Stubs the given `value` to be returned when the associated member is called.
     @discardableResult
     public func then(return value: R) -> Self {
-        smockLogger.debug("[STUB] Will return \(String(describing: value)) for \(self.callDescription)")
+        let description = value is Void ? "Void" : String(describing: value)
+        smockLogger.debug("[STUB] Will return \(description) for \(self.callDescription)")
         stubByType({ _ in value })
         return self
     }

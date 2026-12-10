@@ -10,16 +10,66 @@ import Testing
 @testable import Smock
 
 struct ArgumentMatcherTests {
-    @Test
-    func `any(_) matcher should match any value of the same type`() async throws {
+    @Test func `literal values should initialize in .equalTo(_) mode`() async throws {
+        let nilMatcher: ArgumentMatcher<Int?> = nil
+        guard case .equalTo(nil) = nilMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
+        let boolMatcher: ArgumentMatcher = true
+        guard case .equalTo(true) = boolMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
+        let intMatcher: ArgumentMatcher = 2
+        guard case .equalTo(2) = intMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
+        let floatMatcher: ArgumentMatcher<Float> = 2.5
+        guard case .equalTo(2.5) = floatMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
+        let doubleMatcher: ArgumentMatcher<Double> = 5.2
+        guard case .equalTo(5.2) = doubleMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
+        let stringMatcher: ArgumentMatcher = "value"
+        guard case .equalTo("value") = stringMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
+        let arrayMatcher: ArgumentMatcher<[Int]> = [1, 2, 3]
+        guard case .equalTo([1, 2, 3]) = arrayMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+
+        let dictMatcher: ArgumentMatcher<[String: Int]> = ["one": 1]
+        guard case .equalTo(["one": 1]) = dictMatcher.mode else {
+            Issue.record("Incorrect matcher mode")
+            return
+        }
+    }
+
+    @Test func `any(_) matcher should match any value of the same type`() async throws {
         // Arrange
         let intMatcher: ArgumentMatcher<Int> = .any()
         let stringMatcher = ArgumentMatcher.any(String.self)
         let customMatcher = ArgumentMatcher.any(CustomClass.self)
+        let optionalMatcher = ArgumentMatcher<Float?>.any()
 
         // Act/Assert
         #expect(intMatcher.matches(1))
-        #expect(intMatcher.matches(2))
+        #expect(intMatcher.matches(-2))
         #expect(intMatcher.matches(20))
 
         #expect(stringMatcher.matches("one"))
@@ -29,6 +79,10 @@ struct ArgumentMatcherTests {
         #expect(customMatcher.matches(CustomClass(a: "a")))
         #expect(customMatcher.matches(CustomClass(a: "b")))
         #expect(customMatcher.matches(CustomClass(a: "c")))
+
+        let float: Float = 2.5
+        #expect(optionalMatcher.matches(float))
+        #expect(optionalMatcher.matches(nil))
 
         // Different types fail
         #expect(!intMatcher.matches("one"))
@@ -45,10 +99,69 @@ struct ArgumentMatcherTests {
         #expect(!customMatcher.matches("one"))
         #expect(!customMatcher.matches(2.0))
         #expect(!customMatcher.matches(true))
+
+        #expect(!optionalMatcher.matches(true))
+        #expect(!optionalMatcher.matches(1))
+        #expect(!optionalMatcher.matches("one"))
+        #expect(!optionalMatcher.matches(2.0)) // Float does NOT match Double
+        #expect(!optionalMatcher.matches(CustomClass(a: "a")))
     }
 
-    @Test
-    func `equalTo(_) matcher should match Equatable values`() async throws {
+    @Test func `matcher relays captured values to captors`() async throws {
+        let captor = ArgumentCaptor<Int>()
+        #expect(throws: ArgumentNotCaptured.self) { try captor.value }
+        #expect(captor.allValues.isEmpty)
+
+        // Create matcher, still not captured
+        let matcher = captor.capture()
+        #expect(throws: ArgumentNotCaptured.self) { try captor.value }
+
+        // Capture and confirm
+        matcher.capture(1)
+        #expect(try captor.value == 1)
+        #expect(captor.allValues == [1])
+
+        matcher.capture(2)
+        #expect(try captor.value == 2)
+        #expect(captor.allValues == [1, 2])
+
+        // Confirm optional type behavior
+        let optionalCaptor = ArgumentCaptor<String?>()
+        #expect(throws: ArgumentNotCaptured.self) { try optionalCaptor.value }
+        optionalCaptor.capture().capture(nil)
+        #expect(try optionalCaptor.value == nil)
+    }
+
+    @Test func `matcher relays 'stubbing' context to captors`() async throws {
+        let captor = ArgumentCaptor<Int>()
+        withKnownIssue {
+            // Issue is recorded on THIS line when `assignContext` passes .stubbing
+            let matcher = captor.capture()
+
+            // Assign invalid context and confirm
+            matcher.assignContext(.stubbing)
+            #expect(throws: InvalidCaptureContext.self) { try captor.value }
+
+            // Capturing does nothing
+            matcher.capture(1)
+            #expect(throws: InvalidCaptureContext.self) { try captor.value }
+        }
+    }
+
+    @Test func `matcher relays 'verifying' context to captors`() async throws {
+        let captor = ArgumentCaptor<Int>()
+        let matcher = captor.capture()
+
+        // Assign valid context and confirm
+        matcher.assignContext(.verifying)
+        #expect(throws: ArgumentNotCaptured.self) { try captor.value }
+
+        matcher.capture(1)
+        #expect(try! captor.value == 1)
+        #expect(captor.allValues == [1])
+    }
+
+    @Test func `equalTo(_) matcher should match Equatable values`() async throws {
         let equalToInt = ArgumentMatcher.equalTo(1)
         #expect(equalToInt.matches(1))
         #expect(!equalToInt.matches(2))
@@ -58,10 +171,17 @@ struct ArgumentMatcherTests {
         #expect(equalToString.matches("one"))
         #expect(!equalToString.matches("two"))
         #expect(!equalToString.matches(1))
+
+        let optionalMatcherNil = ArgumentMatcher<Int?>.equalTo(nil)
+        #expect(optionalMatcherNil.matches(nil))
+        #expect(!optionalMatcherNil.matches(1))
+
+        let optionalMatcherValue = ArgumentMatcher<Int?>.equalTo(1)
+        #expect(optionalMatcherValue.matches(1))
+        #expect(!optionalMatcherValue.matches(nil))
     }
 
-    @Test
-    func `equalTo(_) matcher should fall back to reference identity for non-Equatable types`() async throws {
+    @Test func `equalTo(_) matcher should fall back to reference identity for non-Equatable types`() async throws {
         let instance1 = CustomClass(a: "one")
         let instance1b = instance1 // reference copy
         let instance2 = CustomClass(a: "one") // equal but not identical

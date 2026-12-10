@@ -23,7 +23,8 @@ purposes.
         * [Verification Modes](#verification-modes)
         * [Method Verification](#method-verification)
         * [Property/Subscript Verification](#propertysubscript-verification)
-        * [Parameter Matching (Verifiers)](#parameter-matching-verifiers)
+        * [Parameter Matching](#parameter-matching-verifiers)
+        * [Argument Captors](#argument-captors)
         * [Verifying Mock Interactions](#verifying-mock-interactions)
         * [Verifying Call Order](#verifying-call-order)
 * [Acknowledgments](#acknowledgments)
@@ -231,6 +232,8 @@ print(mock.doSomething(with: "two") // Output: Input was 'two'
 print(mock.doSomething(with: "three") // Output: A fallback string
 ```
 
+**Warning: Do not use `ArgumentCaptor` when stubbing. It will function as `.any()`, but will not capture values. See [Argument Captors](#argument-captors)**.
+
 ## Verifying
 
 Similar to stubbing, each mock has an associated strongly-typed `verify` method which constructs a verifier for the 
@@ -289,6 +292,35 @@ verify(mock).doSomething(with: "bad").wasCalled(.never)
 
 verify(mock)[index: .any()].wasSet(to: 0)
 verify(MyServiceMock.self).globalState.wasSet(to: 5)
+```
+
+### Argument Captors
+
+When verifying calls, an `ArgumentCaptor` can be used to generate a specialized matcher which relays actual call 
+parameters.
+
+Captors will record the value passed to the associated parameter each time the method is invoked. The captor's `value` 
+property will return the most recent one, while `allValues` returns all of them.
+
+```swift
+let captor = ArgumentCaptor<Int>()
+verify(mock).doSomething(with: captor.capture()).wasCalled()
+#expect(try captor.value == 0)
+#expect(captor.allValues == [1, 0])
+```
+
+Captors can be used similarly for subscripts:
+
+```swift
+let captor = ArgumentCaptor<Int>()
+verify(mock)[captor.capture()].wasCalled()
+```
+
+Writable properties (and subscripts) can capture assignments as well:
+
+```swift
+let captor = ArgumentCaptor<Int>()
+verify(mock).aProperty.wasSet(to: captor.capture())
 ```
 
 ### Verifying Mock Interactions

@@ -15,21 +15,22 @@ struct ReturnBuilderTests {
 
     // MARK: - ReturnBuilder
 
-    @Test
-    func `new stubs include the builder's argument matchers`() async throws {
+    @Test func `public init sets invalid context on captors`() async throws {
         // Arrange
         let signature = "test"
-        let params = [ArgumentMatcher.any(Int.self)]
-        let builder = ReturnBuilder<Any, Int>(mock: mock, signature: signature, params: params)
+        let captor = ArgumentCaptor<Int>()
 
         // Act
-        builder.then(return: 1)
+        withKnownIssue {
+            // Invalid context posts a warning
+            _ = ReturnBuilder<Any, Int>(mock: mock, signature: signature, params: captor.capture())
+        }
 
         // Assert
+        #expect(!captor.isValidContext)
     }
 
-    @Test
-    func `then(return:) adds a stub to the mock which returns the value`() async throws {
+    @Test func `then(return:) adds a stub to the mock which returns the value`() async throws {
         // Arrange
         let signature = "test"
         let params = [ArgumentMatcher.any(Int.self)]
@@ -47,8 +48,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -60,8 +61,7 @@ struct ReturnBuilderTests {
         #expect(value2 == expectedValue)
     }
 
-    @Test
-    func `then(answer:) adds a stub to the mock which invokes the closure`() async throws {
+    @Test func `then(answer:) adds a stub to the mock which invokes the closure`() async throws {
         // Arrange
         let signature = "test"
         let params = [ArgumentMatcher.equalTo(4)]
@@ -81,8 +81,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .equalTo(4) = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .equalTo(4) = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -94,8 +94,7 @@ struct ReturnBuilderTests {
         #expect(value2 == 3)
     }
 
-    @Test
-    func `thenReturn() adds a stub to the mock which does nothing`() async throws {
+    @Test func `thenReturn() adds a stub to the mock which does nothing`() async throws {
         // Arrange (only available where R == Void)
         let signature = "test"
         let params = [ArgumentMatcher.any(Int.self)]
@@ -112,8 +111,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -122,8 +121,7 @@ struct ReturnBuilderTests {
         #expect(value is Void)
     }
 
-    @Test
-    func `fluent stubbing adds stubs to the same stub group`() async throws {
+    @Test func `fluent stubbing adds stubs to the same stub group`() async throws {
         // Arrange (only available where R == Void)
         let signature = "test"
         let params = [ArgumentMatcher.any(Int.self)]
@@ -143,8 +141,8 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroup.matchers.count == 1)
         let matcher = stubGroup.matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
@@ -159,8 +157,7 @@ struct ReturnBuilderTests {
         #expect(value3 == 3)
     }
 
-    @Test
-    func `multiple builders add stub groups in order`() async throws {
+    @Test func `multiple builders add stub groups in order`() async throws {
         // Arrange (only available where R == Void)
         let signature = "test"
         let params1 = [ArgumentMatcher.any(Int.self)]
@@ -180,23 +177,22 @@ struct ReturnBuilderTests {
         // Verify matchers
         #expect(stubGroups[0].matchers.count == 1)
         let matcher1 = stubGroups[0].matchers.first as! ArgumentMatcher<Int>
-        guard case .any = matcher1 else {
-            Issue.record("Incorrect matcher")
+        guard case .any = matcher1.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
 
         #expect(stubGroups[1].matchers.count == 1)
         let matcher2 = stubGroups[1].matchers.first as! ArgumentMatcher<Int>
-        guard case .equalTo(4) = matcher2 else {
-            Issue.record("Incorrect matcher")
+        guard case .equalTo(4) = matcher2.mode else {
+            Issue.record("Incorrect matcher mode")
             return
         }
     }
 
     // MARK: - AsyncReturnBuilder
 
-    @Test
-    func `then(answer:) adds a stub to the mock with an async producer`() async throws {
+    @Test func `then(answer:) adds a stub to the mock with an async producer`() async throws {
         // Arrange
         let signature = "test"
         let params = [ArgumentMatcher.any(Int.self)]
@@ -222,8 +218,7 @@ struct ReturnBuilderTests {
 
     // MARK: - ThrowingReturnBuilder
 
-    @Test
-    func `then(throws:) adds a stub to the mock which throws the error`() async throws {
+    @Test func `then(throws:) adds a stub to the mock which throws the error`() async throws {
         // Arrange
         let signature = "test"
         let params = [ArgumentMatcher.any(Int.self)]
@@ -242,8 +237,7 @@ struct ReturnBuilderTests {
         }
     }
 
-    @Test
-    func `then(answer:) adds a stub to the mock with a throwing producer`() async throws {
+    @Test func `then(answer:) adds a stub to the mock with a throwing producer`() async throws {
         // Arrange
         let signature = "test"
         let params = [ArgumentMatcher.any(Int.self)]
@@ -266,8 +260,7 @@ struct ReturnBuilderTests {
 
     // MARK: - AsyncThrowingReturnBuilder
 
-    @Test
-    func `then(answer:) adds a stub to the mock with an async throwing producer`() async throws {
+    @Test func `then(answer:) adds a stub to the mock with an async throwing producer`() async throws {
         // Arrange
         let signature = "test"
         let params = [ArgumentMatcher.any(Int.self)]

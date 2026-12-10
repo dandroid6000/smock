@@ -127,7 +127,8 @@ struct SmockTests {
         #expect(groups[0].id == groupId)
         #expect(groups[0].producers.isEmpty)
         #expect(groups[0].matchers.count == 1)
-        guard case ArgumentMatcher<Int>.any = groups[0].matchers[0] else {
+        let matcher = groups[0].matchers[0] as! ArgumentMatcher<Int>
+        guard case .any = matcher.mode else {
             Issue.record("Expected .any(Int)")
             return
         }
