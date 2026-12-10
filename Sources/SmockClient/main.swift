@@ -21,7 +21,7 @@ protocol MyService: AnyObject {
     static func staticOptionalMethod() -> Int?
     static func staticReturningMethod() -> Int
     static func staticAsyncMethod() async
-    
+
     var readWriteProperty: String { get set }
     var readOnlyProperty: String { get }
     var asyncProperty: Int { get async }

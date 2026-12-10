@@ -416,7 +416,7 @@ struct SmockIntegrationTests {
         verify(mock).twoArgMethod("three", 4).wasCalled(.exactly(1))
         verify(mock).twoArgMethod("three", 1).wasCalled(.never)
 
-        // Invalid captor should report and throw
+        // Invalid captor never captured
         #expect(throws: InvalidCaptureContext.self) {
             _ = try invalidCaptor.value
         }
@@ -446,7 +446,7 @@ struct SmockIntegrationTests {
         // Confirm capture
         #expect(try captor.value == "two")
 
-        // Invalid captor should report and throw
+        // Invalid captor never captured
         #expect(throws: InvalidCaptureContext.self) {
             _ = try invalidCaptor.value
         }

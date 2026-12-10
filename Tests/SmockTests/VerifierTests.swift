@@ -36,9 +36,9 @@ class VerifierTests {
             .wasSet(to: propertyCaptor.capture())
 
         // Assert
-        #expect(methodCaptor._state.withLock { $0.isValidContext })
-        #expect(propertyCaptor._state.withLock { $0.isValidContext })
-        #expect(subscriptCaptor._state.withLock { $0.isValidContext })
+        #expect(methodCaptor.isValidContext)
+        #expect(propertyCaptor.isValidContext)
+        #expect(subscriptCaptor.isValidContext)
     }
 
     @Test func `MethodVerifier.wasCalled(_:) verifies calls matching params`() async throws {

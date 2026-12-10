@@ -132,7 +132,7 @@ struct ArgumentMatcherTests {
         #expect(try optionalCaptor.value == nil)
     }
 
-    @Test func `matcher relays context to captors`() async throws {
+    @Test func `matcher relays 'stubbing' context to captors`() async throws {
         let captor = ArgumentCaptor<Int>()
         withKnownIssue {
             // Issue is recorded on THIS line when `assignContext` passes .stubbing
@@ -142,14 +142,23 @@ struct ArgumentMatcherTests {
             matcher.assignContext(.stubbing)
             #expect(throws: InvalidCaptureContext.self) { try captor.value }
 
-            // Assign valid context and confirm
-            matcher.assignContext(.verifying)
-            #expect(throws: ArgumentNotCaptured.self) { try captor.value }
-
+            // Capturing does nothing
             matcher.capture(1)
-            #expect(try! captor.value == 1)
-            #expect(captor.allValues == [1])
+            #expect(throws: InvalidCaptureContext.self) { try captor.value }
         }
+    }
+
+    @Test func `matcher relays 'verifying' context to captors`() async throws {
+        let captor = ArgumentCaptor<Int>()
+        let matcher = captor.capture()
+
+        // Assign valid context and confirm
+        matcher.assignContext(.verifying)
+        #expect(throws: ArgumentNotCaptured.self) { try captor.value }
+
+        matcher.capture(1)
+        #expect(try! captor.value == 1)
+        #expect(captor.allValues == [1])
     }
 
     @Test func `equalTo(_) matcher should match Equatable values`() async throws {

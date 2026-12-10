@@ -258,7 +258,10 @@ public class ArgumentCaptor<T: Sendable>: @unchecked Sendable {
     /// All captured values. May be empty if the verified method was never called.
     public var allValues: [T] { _state.withLock { $0.captured } }
 
-    let _state = Mutex(State())
+    /// Used by tests to validate state
+    var isValidContext: Bool { _state.withLock { $0.isValidContext } }
+
+    private let _state = Mutex(State())
 
     public init() {}
 

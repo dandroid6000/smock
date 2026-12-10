@@ -27,7 +27,7 @@ struct ReturnBuilderTests {
         }
 
         // Assert
-        #expect(!captor._state.withLock { $0.isValidContext })
+        #expect(!captor.isValidContext)
     }
 
     @Test func `then(return:) adds a stub to the mock which returns the value`() async throws {

@@ -316,7 +316,7 @@ let captor = ArgumentCaptor<Int>()
 verify(mock)[captor.capture()].wasCalled()
 ```
 
-Writable properties can capture assignments as well:
+Writable properties (and subscripts) can capture assignments as well:
 
 ```swift
 let captor = ArgumentCaptor<Int>()
