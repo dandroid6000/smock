@@ -638,16 +638,16 @@ struct ProtocolGenerationTests {
             @Mockable(generateProtocolOnly: true)
             struct MyStruct: MyStructProtocol {
                 static let instance: MyStruct = .init()
-                static func create() -> MyStruct
-                func copy(_ orig: MyStruct) -> MyStruct
+                static func create() -> MyStruct { .init() }
+                func copy(_ orig: MyStruct) -> MyStruct { orig }
                 subscript(i: Int) -> MyStruct { .init() }
             }
             """,
             expandedSource: """
             struct MyStruct: MyStructProtocol {
                 static let instance: MyStruct = .init()
-                static func create() -> MyStruct
-                func copy(_ orig: MyStruct) -> MyStruct
+                static func create() -> MyStruct { .init() }
+                func copy(_ orig: MyStruct) -> MyStruct { orig }
                 subscript(i: Int) -> MyStruct { .init() }
             }
             
