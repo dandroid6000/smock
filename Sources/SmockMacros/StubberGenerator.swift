@@ -22,7 +22,7 @@ struct StubberGenerator {
         var genericTypes: [GenericType] = []
         let stubbers = protocolDecl.memberBlock.members.compactMap { member -> String? in
             if let funcDecl = member.decl.as(FunctionDeclSyntax.self) {
-                return transform(funcDecl, protocolName)
+                return transform(funcDecl, protocolName: protocolName, mockName: protocolDecl.mockName)
             } else if let varDecl = member.decl.as(VariableDeclSyntax.self) {
                 return transform(varDecl, protocolName)
             } else if let subDecl = member.decl.as(SubscriptDeclSyntax.self) {
@@ -61,14 +61,14 @@ struct StubberGenerator {
         )
     }
 
-    private static func transform(_ function: FunctionDeclSyntax, _ protocolName: String) -> String {
+    private static func transform(_ function: FunctionDeclSyntax, protocolName: String, mockName: String) -> String {
         let parameters = function.signature.parameterClause.parameters
-        let returnType = function.signature.returnClause?.type.trimmedDescription ?? "Void"
+        let returnType = function.signature.returnClause?.type.withSelf(as: mockName).trimmedDescription ?? "Void"
 
         let paramMatchers: String = parameters
             .map {
                 let secondName = if let name = $0.secondName { " \(name.text)" } else { "" }
-                var type = $0.type.cleanedDescription()
+                var type = $0.type.withSelf(as: mockName).cleanedDescription()
                 // Stub varargs as arrays
                 if $0.ellipsis != nil {
                     type = "[\(type)]"
@@ -96,7 +96,7 @@ struct StubberGenerator {
 
         let staticKeyword = function.isStatic ? "static " : ""
 
-        let signature = function.memberSignature // includes generics, etc.
+        let signature = function.memberSignature(selfType: mockName) // includes generics, etc.
         let name = if let parensIndex = signature.firstIndex(of: "(") {
             String(signature.prefix(upTo: parensIndex))
         } else {

@@ -46,7 +46,7 @@ struct ProtocolGenerator {
         var diagnostics: [Diagnostic] = []
 
         let protocolMembers = typeMembers.flatMap { member -> [MemberBlockItemSyntax] in
-            makeProtocolRequirements(from: member.decl, diagnostics: &diagnostics)
+            makeProtocolRequirements(from: member.decl, typeName: typeName, diagnostics: &diagnostics)
                 .map { MemberBlockItemSyntax(decl: $0) }
         }
 
@@ -78,6 +78,7 @@ struct ProtocolGenerator {
 
     private static func makeProtocolRequirements(
         from decl: DeclSyntax,
+        typeName: String,
         diagnostics: inout [Diagnostic]
     ) -> [DeclSyntax] {
         // Skip private / fileprivate declarations
@@ -86,20 +87,20 @@ struct ProtocolGenerator {
         }
 
         if let funcDecl = decl.as(FunctionDeclSyntax.self) {
-            return [DeclSyntax(transform(funcDecl))]
+            return [DeclSyntax(transform(funcDecl, typeName: typeName))]
         }
 
         if let varDecl = decl.as(VariableDeclSyntax.self) {
             // Multi-binding declarations will produce multiple requirements
-            return transform(varDecl, diagnostics: &diagnostics).map { DeclSyntax($0) }
+            return transform(varDecl, typeName: typeName, diagnostics: &diagnostics).map { DeclSyntax($0) }
         }
 
         if let initDecl = decl.as(InitializerDeclSyntax.self) {
-            return [DeclSyntax(transform(initDecl))]
+            return [DeclSyntax(transform(initDecl, typeName: typeName))]
         }
 
         if let subscriptDecl = decl.as(SubscriptDeclSyntax.self) {
-            return [DeclSyntax(transform(subscriptDecl, diagnostics: &diagnostics))]
+            return [DeclSyntax(transform(subscriptDecl, typeName: typeName, diagnostics: &diagnostics))]
         }
 
         return []
@@ -109,15 +110,24 @@ struct ProtocolGenerator {
 // MARK: - Transforms
 
 private extension ProtocolGenerator {
-    static func transform(_ funcDecl: FunctionDeclSyntax) -> FunctionDeclSyntax {
+    static func transform(_ funcDecl: FunctionDeclSyntax, typeName: String) -> FunctionDeclSyntax {
         // Stript comments from the declaration
         let funcDecl = SignatureCleaner(removeComments: true)
             .rewrite(funcDecl)
             .as(FunctionDeclSyntax.self)!
 
+        // Map type name to Self
+        let returnClause: ReturnClauseSyntax? = if let clause = funcDecl.signature.returnClause {
+            clause.with(\.type, clause.type.asSelf(if: typeName))
+        } else {
+            nil
+        }
+
         let cleanedModifiers = cleanModifiers(funcDecl.modifiers)
-        let cleanedParameters = cleanParameters(funcDecl.signature.parameterClause)
-        let cleanedSignature = funcDecl.signature.with(\.parameterClause, cleanedParameters)
+        let cleanedParameters = cleanParameters(funcDecl.signature.parameterClause, typeName: typeName)
+        let cleanedSignature = funcDecl.signature
+            .with(\.parameterClause, cleanedParameters)
+            .with(\.returnClause, returnClause)
 
         return funcDecl
             .with(\.modifiers, cleanedModifiers)
@@ -129,6 +139,7 @@ private extension ProtocolGenerator {
 
     static func transform(
         _ origDecl: VariableDeclSyntax,
+        typeName: String,
         diagnostics: inout [Diagnostic]
     ) -> [VariableDeclSyntax] {
         // Stript comments from the declaration
@@ -155,7 +166,7 @@ private extension ProtocolGenerator {
         // Note: Must iterate ORIGINAL decl here so that the binding matches for the diagnostic
         return varDecl.bindings.enumerated().compactMap { index, binding -> VariableDeclSyntax? in
             // Protocol requirements MUST have an explicit type annotation (e.g., var x: Int { get })
-            guard let typeAnnotation = binding.typeAnnotation ?? getSubsequentTypeAnnotation(for: index) else {
+            guard var typeAnnotation = binding.typeAnnotation ?? getSubsequentTypeAnnotation(for: index) else {
                 // Must pass the original binding to the diagnostic so it shows up inline
                 let bindingIndex = origDecl.bindings.index(at: index)
                 diagnostics.append(
@@ -163,6 +174,9 @@ private extension ProtocolGenerator {
                 )
                 return nil
             }
+
+            // Map type name to Self
+            typeAnnotation.type = typeAnnotation.type.asSelf(if: typeName)
 
             let accessorBlock = buildAccessorBlock(for: varDecl, diagnostics: &diagnostics)
 
@@ -179,14 +193,14 @@ private extension ProtocolGenerator {
         }
     }
 
-    static func transform(_ initDecl: InitializerDeclSyntax) -> InitializerDeclSyntax {
+    static func transform(_ initDecl: InitializerDeclSyntax, typeName: String) -> InitializerDeclSyntax {
         // Stript comments from the declaration
         let initDecl = SignatureCleaner(removeComments: true)
             .rewrite(initDecl)
             .as(InitializerDeclSyntax.self)!
 
         let cleanedModifiers = cleanModifiers(initDecl.modifiers)
-        let cleanedParameters = cleanParameters(initDecl.signature.parameterClause)
+        let cleanedParameters = cleanParameters(initDecl.signature.parameterClause, typeName: typeName)
         let cleanedSignature = initDecl.signature.with(\.parameterClause, cleanedParameters)
 
         return initDecl
@@ -199,6 +213,7 @@ private extension ProtocolGenerator {
 
     static func transform(
         _ subscriptDecl: SubscriptDeclSyntax,
+        typeName: String,
         diagnostics: inout [Diagnostic]
     ) -> SubscriptDeclSyntax {
         // Stript comments from the declaration
@@ -206,14 +221,19 @@ private extension ProtocolGenerator {
             .rewrite(subscriptDecl)
             .as(SubscriptDeclSyntax.self)!
 
+        // Map type name to Self
+        let returnClause = subscriptDecl.returnClause
+            .with(\.type, subscriptDecl.returnClause.type.asSelf(if: typeName))
+
         let cleanedModifiers = cleanModifiers(subscriptDecl.modifiers)
-        let cleanedParameters = cleanParameters(subscriptDecl.parameterClause)
+        let cleanedParameters = cleanParameters(subscriptDecl.parameterClause, typeName: typeName)
         let accessorBlock = buildAccessorBlock(for: subscriptDecl, diagnostics: &diagnostics)
 
         return subscriptDecl
             .with(\.modifiers, cleanedModifiers)
             .with(\.parameterClause, cleanedParameters)
             .with(\.accessorBlock, accessorBlock)
+            .with(\.returnClause, returnClause)
             .with(\.leadingTrivia, [])
             .with(\.trailingTrivia, [])
     }
@@ -263,9 +283,12 @@ private extension ProtocolGenerator {
     }
 
     // Strips default argument expressions (not allowed in protocol requirements)
-    static func cleanParameters(_ parameterClause: FunctionParameterClauseSyntax) -> FunctionParameterClauseSyntax {
+    static func cleanParameters(_ parameterClause: FunctionParameterClauseSyntax, typeName: String) -> FunctionParameterClauseSyntax {
         let cleanedParams = parameterClause.parameters.map { param in
             var updated = param.with(\.defaultValue, nil)
+
+            // Convert concrete type to Self
+            updated.type = param.type.asSelf(if: typeName)
 
             // Remove leading spaces to prevent over-indenting (formatter will fix it)
             let leadingTrivia = updated.leadingTrivia.filter { !$0.isSpaceOrTab }

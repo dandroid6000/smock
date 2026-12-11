@@ -15,6 +15,15 @@ extension DeclSyntaxProtocol {
     }
 }
 
+extension ProtocolDeclSyntax {
+    var mockName: String {
+        let protocolName = name.text
+        let suffix = "Protocol" // generated from a type?
+        let dropProtocol = protocolName.hasSuffix(suffix) ? suffix.count : 0
+        return "\(protocolName.dropLast(dropProtocol))Mock"
+    }
+}
+
 extension FunctionDeclSyntax {
     /// Matches `throws` explicitly (not `rethrows`) since the compiler can't track a throwing closure parameter through
     /// the stubbing process.
@@ -27,7 +36,13 @@ extension FunctionDeclSyntax {
         signature.effectSpecifiers?.asyncSpecifier != nil
     }
 
-    var memberSignature: String {
+    func memberSignature(selfType: String) -> String {
+        let parameters = signature.parameterClause.parameters.map { param in
+            // Replace Self types
+            param.with(\.type, param.type.withSelf(as: selfType))
+        }
+        let parameterClause = signature.parameterClause.with(\.parameters, FunctionParameterListSyntax(parameters))
+
         // Remove `rethrows` since the compiler can't track a throwing closure parameter through the stubbing process
         var effectSpecifiers = signature.effectSpecifiers
         if effectSpecifiers?.throwsClause?.throwsSpecifier.tokenKind == .keyword(.rethrows) {
@@ -36,7 +51,11 @@ extension FunctionDeclSyntax {
         return self.with(\.attributes, []) // e.g. @MainActor
             .with(\.modifiers, []) // e.g. static
             .with(\.funcKeyword, "") // i.e. func
-            .with(\.signature, signature.with(\.effectSpecifiers, effectSpecifiers))
+            .with(
+                \.signature,
+                 signature
+                    .with(\.parameterClause, parameterClause)
+                    .with(\.effectSpecifiers, effectSpecifiers))
             .signatureDescription(removeLineBreaks: true)
     }
 }
@@ -72,5 +91,38 @@ extension TypeSyntax {
             .with(\.specifiers, []) // inout, isolated, consuming, borrowing, etc.
             .with(\.attributes, filteredElements)
             .trimmedDescription
+    }
+
+    /// Replaces `Self` with `concreteType`, including within generic clauses.
+    func withSelf(as concreteType: String) -> TypeSyntax {
+        TypeNameRewriter(origType: "Self", newType: concreteType)
+            .rewrite(self).cast(TypeSyntax.self)
+    }
+
+    /// Replaces `name` with `Self`, including within generic clauses.
+    func asSelf(if name: String) -> TypeSyntax {
+        TypeNameRewriter(origType: name, newType: "Self")
+            .rewrite(self).cast(TypeSyntax.self)
+    }
+}
+
+private final class TypeNameRewriter: SyntaxRewriter {
+    let origType: String
+    let newType: String
+
+    init(origType: String, newType: String) {
+        self.origType = origType
+        self.newType = newType
+    }
+
+    override func visit(_ node: IdentifierTypeSyntax) -> TypeSyntax {
+        guard node.trimmedDescription == origType else {
+            return super.visit(node)
+        }
+
+        var replacement = TypeSyntax(stringLiteral: newType)
+        replacement.leadingTrivia = node.leadingTrivia
+        replacement.trailingTrivia = node.trailingTrivia
+        return replacement
     }
 }

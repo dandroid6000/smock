@@ -632,6 +632,40 @@ struct ProtocolGenerationTests {
         )
     }
 
+    @Test func `test macro expansion for Self references`() async throws {
+        assertMacroExpansion(
+            """
+            @Mockable(generateProtocolOnly: true)
+            struct MyStruct: MyStructProtocol {
+                static let instance: MyStruct = .init()
+                static func create() -> MyStruct { .init() }
+                func copy(_ orig: MyStruct) -> MyStruct { orig }
+                subscript(i: Int) -> MyStruct { .init() }
+            }
+            """,
+            expandedSource: """
+            struct MyStruct: MyStructProtocol {
+                static let instance: MyStruct = .init()
+                static func create() -> MyStruct { .init() }
+                func copy(_ orig: MyStruct) -> MyStruct { orig }
+                subscript(i: Int) -> MyStruct { .init() }
+            }
+            
+            protocol MyStructProtocol {
+                static var instance: Self {
+                    get
+                }
+                static func create() -> Self
+                func copy(_ orig: Self) -> Self
+                subscript(i: Int) -> Self {
+                    get
+                }
+            }
+            """,
+            macros: testMacros
+        )
+    }
+
     // MARK: - Classes
 
     @Test func `test macro expansion on open class`() async throws {

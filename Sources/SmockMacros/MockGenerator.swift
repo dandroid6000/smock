@@ -20,11 +20,12 @@ struct MockGenerator {
 
     static func generate(from protocolDecl: ProtocolDeclSyntax) -> MockGenerator {
         let protocolName = protocolDecl.name.text
+        let className = protocolDecl.mockName
 
         var genericTypes: [GenericType] = []
         let mocks = protocolDecl.memberBlock.members.compactMap { member -> String? in
             if let funcDecl = member.decl.as(FunctionDeclSyntax.self) {
-                return transform(funcDecl)
+                return transform(funcDecl, className: className)
             } else if let varDecl = member.decl.as(VariableDeclSyntax.self) {
                 return transform(varDecl)
             } else if let initDecl = member.decl.as(InitializerDeclSyntax.self) {
@@ -41,8 +42,6 @@ struct MockGenerator {
             }
         }
 
-        let dropProtocol = protocolName.hasSuffix("Protocol") ? 8 : 0
-        let className = "\(protocolName.dropLast(dropProtocol))Mock"
         let genericClause = genericTypes.clause(withInheritance: true)
         let mock = """
         #if DEBUG
@@ -63,7 +62,7 @@ struct MockGenerator {
         )
     }
 
-    private static func transform(_ function: FunctionDeclSyntax) -> String {
+    private static func transform(_ function: FunctionDeclSyntax, className: String) -> String {
         // Extract function details
         let staticKeyword = function.isStatic ? "static " : ""
         let tryKeyword = function.isThrowing ? "try" : "try!"
@@ -77,7 +76,7 @@ struct MockGenerator {
             ", params: \(paramNames.joined(separator: ", "))"
         }
 
-        let signature = function.memberSignature // no line breaks
+        let signature = function.memberSignature(selfType: className)
         return """
     
     
