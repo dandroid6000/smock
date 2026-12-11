@@ -95,24 +95,32 @@ extension TypeSyntax {
 
     /// Replaces `Self` with `concreteType`, including within generic clauses.
     func withSelf(as concreteType: String) -> TypeSyntax {
-        let rewriter = SelfTypeRewriter(concreteType: concreteType)
-        return rewriter.rewrite(self).cast(TypeSyntax.self)
+        TypeNameRewriter(origType: "Self", newType: concreteType)
+            .rewrite(self).cast(TypeSyntax.self)
+    }
+
+    /// Replaces `name` with `Self`, including within generic clauses.
+    func asSelf(if name: String) -> TypeSyntax {
+        TypeNameRewriter(origType: name, newType: "Self")
+            .rewrite(self).cast(TypeSyntax.self)
     }
 }
 
-private final class SelfTypeRewriter: SyntaxRewriter {
-    let concreteType: String
+private final class TypeNameRewriter: SyntaxRewriter {
+    let origType: String
+    let newType: String
 
-    init(concreteType: String) {
-        self.concreteType = concreteType
+    init(origType: String, newType: String) {
+        self.origType = origType
+        self.newType = newType
     }
 
     override func visit(_ node: IdentifierTypeSyntax) -> TypeSyntax {
-        guard node.name.tokenKind == .keyword(.Self) else {
+        guard node.trimmedDescription == origType else {
             return super.visit(node)
         }
 
-        var replacement = TypeSyntax(stringLiteral: concreteType)
+        var replacement = TypeSyntax(stringLiteral: newType)
         replacement.leadingTrivia = node.leadingTrivia
         replacement.trailingTrivia = node.trailingTrivia
         return replacement
