@@ -24,19 +24,15 @@ public struct ArgumentMatcher<T: Sendable>: AnyArgumentMatcher {
     ///                   methods with overloaded argument types.
     public static func any(_ type: T.Type = T.self) -> ArgumentMatcher<T> { .init(mode: .any) }
 
-    /// Matches arguments equal to the provided value.
-    ///
-    /// - Note: Values conforming to `Equatable` will be evaluated as such. Non-Equatable reference types will be evaluated
-    /// as matching if and only if they refer to the same object (`===` semantics). Non-Equatable value types will never match.
-    public static func equalTo(_ value: T) -> ArgumentMatcher<T> { .init(mode: .equalTo(value)) }
-
     internal enum Mode {
         case any
         case captor(
             onCapture: @Sendable (T) -> Void,
             onContext: @Sendable (ArgumentContext) -> Void
         )
-        case equalTo(T)
+        case equalTo(T) // Equatable types only
+        case isNil      // Optional types only
+        case sameAs(T)  // reference types only
     }
 
     internal let mode: Mode
@@ -49,17 +45,14 @@ public struct ArgumentMatcher<T: Sendable>: AnyArgumentMatcher {
         // Ensure types match
         guard let typed = other as? T else { return false }
 
-        switch mode {
-        case .any, .captor:
-            return other is T
-        case .equalTo(let equatable as any Equatable):
-            return Self.isEqual(equatable, typed)
-        case .equalTo(let value):
-            // Fallback to reference identity
-            // - Note: cast succeeds for value types, but will return false
-            let valueRef = value as AnyObject
-            let otherRef = other as AnyObject
-            return valueRef === otherRef
+        return switch mode {
+        case .any, .captor: true
+        case .equalTo(let equatable as any Equatable): Self.isEqual(equatable, typed)
+        case .isNil: (typed as? AnyOptional)?.isNil ?? false
+        case .sameAs(let value as AnyObject): value === typed as AnyObject
+
+        // .equalTo for non-Equatable values is prevented by the API
+        case .equalTo: false
         }
     }
 
@@ -83,22 +76,40 @@ public struct ArgumentMatcher<T: Sendable>: AnyArgumentMatcher {
     }
 }
 
+extension ArgumentMatcher where T: Equatable {
+    /// Matches `Equatable` arguments equal to the provided value (`==` semantics).
+    public static func equalTo(_ value: T) -> ArgumentMatcher<T> { .init(mode: .equalTo(value)) }
+}
+
+extension ArgumentMatcher where T: AnyObject {
+    /// Matches arguments that provide the same reference as the value (`===` semantics).
+    public static func sameAs(_ value: T) -> ArgumentMatcher<T> { .init(mode: .sameAs(value)) }
+}
+
 extension ArgumentMatcher: CustomStringConvertible {
     public var description: String {
         switch mode {
         case .any: ".any"
         case .captor: ".captor"
         case .equalTo(let value): "\(value)"
+        case .isNil: "nil"
+        case .sameAs(let value): "\(value)"
         }
     }
 }
 
 // MARK: Literal conformance
 
-// e.g. `nil` is interpreted as `.equalTo(nil)`
+// e.g. `nil` is interpreted as `.isNil`
 extension ArgumentMatcher: ExpressibleByNilLiteral where T: ExpressibleByNilLiteral {
+    /// Matches `nil` arguments.
+    ///
+    /// - parameter type: The argument type. Defaults to `T.self`, but can be passed explicitly to disambiguate
+    ///                   methods with overloaded argument types. 
+    public static func isNil(_ type: T.Type = T.self) -> ArgumentMatcher<T> { .init(mode: .isNil) }
+
     public init(nilLiteral: Void) {
-        self.init(mode: .equalTo(nil))
+        self.init(mode: .isNil)
     }
 }
 
@@ -141,7 +152,7 @@ extension ArgumentMatcher: ExpressibleByStringLiteral, ExpressibleByExtendedGrap
 }
 
 // e.g., `[1,2,3]` is interpreted as `.equalTo([1,2,3])`
-extension ArgumentMatcher: ExpressibleByArrayLiteral where T: ExpressibleByArrayLiteral {
+extension ArgumentMatcher: ExpressibleByArrayLiteral where T: ExpressibleByArrayLiteral, T.ArrayLiteralElement: Equatable {
     public init(arrayLiteral elements: T.ArrayLiteralElement...) {
         if let array = elements as? T {
             self.init(mode: .equalTo(array))
@@ -152,7 +163,7 @@ extension ArgumentMatcher: ExpressibleByArrayLiteral where T: ExpressibleByArray
 }
 
 // e.g., `{"id":123}` is interpreted as `.equalTo({"id":123})`
-extension ArgumentMatcher: ExpressibleByDictionaryLiteral where T: ExpressibleByDictionaryLiteral, T.Key: Hashable {
+extension ArgumentMatcher: ExpressibleByDictionaryLiteral where T: ExpressibleByDictionaryLiteral, T.Key: Hashable, T.Value: Equatable {
     public init(dictionaryLiteral elements: (T.Key, T.Value)...) {
         if let dictionary = Dictionary(uniqueKeysWithValues: elements) as? T {
             self.init(mode: .equalTo(dictionary))
@@ -168,9 +179,21 @@ internal enum ArgumentContext {
     case verifying
 }
 
+// MARK: - AnyOptional
+
+/// Type-erased protocol applied to `Optional` to determine if the wrapped value is `nil`.
+private protocol AnyOptional {
+    /// Whether the wrapped value is `nil`.
+    var isNil: Bool { get }
+}
+
+extension Optional: AnyOptional {
+    var isNil: Bool { self == nil }
+}
+
 // MARK: - AnyArgumentMatcher
 
-// Type-erased protocol
+/// Type-erased protocol applied to `ArgumentMatcher`.
 protocol AnyArgumentMatcher: Sendable {
     /// Indicates whether this matcher matches the value of `other`.
     func matches(_ other: Any?) -> Bool
@@ -179,29 +202,28 @@ protocol AnyArgumentMatcher: Sendable {
     func capture(_ value: Any?)
 }
 
-/// Sets the `context` on each matcher, then wraps the pack in a type-erased array.
-func argumentMatcherArray<each T: Sendable>(
-    from matchers: repeat ArgumentMatcher<each T>,
-    context: ArgumentContext
-) -> [AnyArgumentMatcher] {
-    var array: [AnyArgumentMatcher] = []
-    for matcher in repeat each matchers {
-        matcher.assignContext(context)
-        array.append(matcher)
+extension [AnyArgumentMatcher] {
+    /// Sets the `context` on each matcher, then wraps the pack in a type-erased array.
+    static func from<each T: Sendable>(_ matchers: repeat ArgumentMatcher<each T>, context: ArgumentContext) -> Self {
+        var array: [AnyArgumentMatcher] = []
+        for matcher in repeat each matchers {
+            matcher.assignContext(context)
+            array.append(matcher)
+        }
+        return array
     }
-    return array
 }
 
 // MARK: - ArgumentCaptor
 
 /// The value must be captured before accessing the `captured` value.
-struct ArgumentNotCaptured: Error, CustomStringConvertible {
-    var description: String { "The argument has not yet been captured" }
+public struct ArgumentNotCaptured: Error, CustomStringConvertible {
+    public var description: String { "The argument has not yet been captured" }
 }
 
 /// ArgumentCaptor should only be used when verifying.
-struct InvalidCaptureContext: Error, CustomStringConvertible {
-    var description: String {
+public struct InvalidCaptureContext: Error, CustomStringConvertible {
+    public var description: String {
         "ArgumentCaptor.capture() should only be used when verifying. When stubbing, a captor will behave like .any() but will not capture values."
     }
 }

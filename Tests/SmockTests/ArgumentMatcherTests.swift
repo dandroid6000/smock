@@ -10,9 +10,9 @@ import Testing
 @testable import Smock
 
 struct ArgumentMatcherTests {
-    @Test func `literal values should initialize in .equalTo(_) mode`() async throws {
-        let nilMatcher: ArgumentMatcher<Int?> = nil
-        guard case .equalTo(nil) = nilMatcher.mode else {
+    @Test func `literal values should initialize in appropriate mode`() async throws {
+        let nilMatcher: ArgumentMatcher<CustomClass?> = nil
+        guard case .isNil = nilMatcher.mode else {
             Issue.record("Incorrect matcher mode")
             return
         }
@@ -179,18 +179,33 @@ struct ArgumentMatcherTests {
         let optionalMatcherValue = ArgumentMatcher<Int?>.equalTo(1)
         #expect(optionalMatcherValue.matches(1))
         #expect(!optionalMatcherValue.matches(nil))
+
+        let one = MyEquatable(a: 1)
+        let two = MyEquatable(a: 1)
+        let three = MyEquatable(a: 2)
+        let myMatcher = ArgumentMatcher<MyEquatable>.equalTo(one)
+        #expect(myMatcher.matches(one))
+        #expect(myMatcher.matches(two))
+        #expect(!myMatcher.matches(three))
     }
 
-    @Test func `equalTo(_) matcher should fall back to reference identity for non-Equatable types`() async throws {
+    @Test func `isNil matcher should match nil values`() async throws {
+        let equalToNil = ArgumentMatcher<CustomClass?>.isNil()
+        #expect(equalToNil.matches(nil))
+        #expect(!equalToNil.matches(CustomClass(a: "a")))
+        #expect(!equalToNil.matches(1))
+    }
+
+    @Test func `sameAs(_) matcher should match reference identity`() async throws {
         let instance1 = CustomClass(a: "one")
         let instance1b = instance1 // reference copy
         let instance2 = CustomClass(a: "one") // equal but not identical
 
-        let equalToInstance1 = ArgumentMatcher.equalTo(instance1)
-        #expect(equalToInstance1.matches(instance1b))
+        let sameAsInstance1 = ArgumentMatcher.sameAs(instance1)
+        #expect(sameAsInstance1.matches(instance1b))
 
         // Does not match a different instance with the same values
-        #expect(!equalToInstance1.matches(instance2))
+        #expect(!sameAsInstance1.matches(instance2))
     }
 }
 
@@ -199,4 +214,8 @@ private final class CustomClass: Sendable {
     init(a: String) {
         self.a = a
     }
+}
+
+private struct MyEquatable: Equatable {
+    let a: Int
 }

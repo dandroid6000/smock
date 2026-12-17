@@ -182,15 +182,15 @@ struct SmockIntegrationTests {
     @Test func `mock should track overloaded params separately`() async throws {
         // Arrange
         when(mock).overloadedParam(param: .any(String.self)).thenReturn()
-        when(mock).overloadedParam(param: .any(Int.self)).thenReturn()
+        when(mock).overloadedParam(param: nil).thenReturn()
 
         // Act
         mock.overloadedParam(param: "value")
-        mock.overloadedParam(param: 1)
+        mock.overloadedParam(param: nil)
 
         // Assert - methods are tracked separately
         verify(mock).overloadedParam(param: .any(String.self)).wasCalled(.exactly(1))
-        verify(mock).overloadedParam(param: .any(Int.self)).wasCalled(.exactly(1))
+        verify(mock).overloadedParam(param: nil).wasCalled(.exactly(1))
     }
 
     @Test func `mock supports stubbing variadic methods`() async throws {
