@@ -31,7 +31,7 @@ public class ReturnBuilder<T, R: Sendable>: @unchecked Sendable {
     /// - Warning: This method is called by generated code and should not be invoked directly.
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
         // Store matchers in type-erased array with context
-        let paramArray = argumentMatcherArray(from: repeat each params, context: .stubbing)
+        let paramArray: [AnyArgumentMatcher] = .from(repeat each params, context: .stubbing)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 

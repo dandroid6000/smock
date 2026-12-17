@@ -42,7 +42,7 @@ protocol ExampleService: AnyObject {
     func overloadedReturn() -> Int
 
     func overloadedParam(param: String)
-    func overloadedParam(param: Int)
+    func overloadedParam(param: Int?)
 
     func paramAndReturn(param: Int) -> String
 

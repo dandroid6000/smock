@@ -95,7 +95,7 @@ public class MethodVerifier<T, R>: Verifier<T> {
     /// - Warning: This method is called by generated code and should not be invoked directly.
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
         // Store matchers in type-erased array with context
-        let paramArray = argumentMatcherArray(from: repeat each params, context: .verifying)
+        let paramArray: [AnyArgumentMatcher] = .from(repeat each params, context: .verifying)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 
@@ -136,7 +136,7 @@ public class PropertyVerifier<T, R: Sendable>: Verifier<T> {
     public convenience init<each P>(mock: Smock<T>, signature: String, params: repeat ArgumentMatcher<each P>) {
         // Note: params are used by subscripts, not properties
         // Store matchers in type-erased array with context
-        let paramArray = argumentMatcherArray(from: repeat each params, context: .verifying)
+        let paramArray: [AnyArgumentMatcher] = .from(repeat each params, context: .verifying)
         self.init(mock: mock, signature: signature, params: paramArray)
     }
 
@@ -185,7 +185,7 @@ public class WritablePropertyVerifier<T, R: Sendable>: PropertyVerifier<T, R> {
         line: UInt = #line
     ) -> VerificationResult {
         // Store matcher in type-erased array with context
-        let paramArray = argumentMatcherArray(from: value, context: .verifying)
+        let paramArray: [AnyArgumentMatcher] = .from(value, context: .verifying)
         return verify(params: paramArray, by: verification, filePath: filePath, line: line)
     }
 }
